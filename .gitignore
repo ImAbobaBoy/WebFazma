@@ -1,0 +1,15 @@
+# Runtime and developer machines
+node_modules/
+.env
+.env.*
+*.log
+*.local.*
+/deploy.sh
+/.perf-*/
+/perf-*/
+*.tar.gz
+
+# Locally generated test reports and captures
+/perf-*.json
+/*.jpg
+/*.png
