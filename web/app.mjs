@@ -376,9 +376,10 @@ function frame(now){
  const optic=cam||me.tool===3&&powered(s,me);
  const screen=$('device'),dot=$('reticle'),weather=$('weather'),monitor=$('monitor');
  const hide=!!cam||me.focus;
- if(screen.hidden!==hide)screen.hidden=hide;
+ const hideFlat=hide||me.tool===0&&!(me.smoke>s.t);
+ if(screen.hidden!==hideFlat)screen.hidden=hideFlat;
  if(dot.hidden!==!!cam)dot.hidden=!!cam;
- if(!hide)device(screen,s,me,now/1000);
+ if(!hideFlat)device(screen,s,me,now/1000);
  const belt=$('belt'),off=hide||me.dead||!!open;
  if(belt.hidden!==off)belt.hidden=off;
  if(!off)pockets(belt,s,me);

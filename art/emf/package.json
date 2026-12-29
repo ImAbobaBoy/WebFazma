@@ -1,0 +1,6 @@
+{
+  "name": "zaton-emf-art",
+  "private": true,
+  "scripts": { "pack": "node pack.mjs" },
+  "devDependencies": { "meshoptimizer": "1.3.0", "gltf-validator": "2.0.0-dev.3.10" }
+}

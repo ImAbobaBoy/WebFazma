@@ -2,7 +2,8 @@ import {reading,powered,hand,interference} from './logic.mjs';
 const displays=new WeakMap();
 export function device(canvas,s,p,time){
  const smoking=p.smoke>s.t,tool=p.dead?-1:smoking?8:p.tool;
- const {emf,temp}=reading(s,p),active=powered(s,p);
+ if(tool===0)return; // The meter is drawn in the 3D view.
+ const {temp}=reading(s,p),active=powered(s,p);
  const failed=active&&interference(s,p),on=active&&!failed;
  // Sway moves the composited layer. Only the digits, lights, charges,
  // radio scan and smoke can change the pixels of a held object.
@@ -10,7 +11,7 @@ export function device(canvas,s,p,time){
   const x=Math.sin(time*1.7)*3,y=p.walk?Math.sin(time*11)*7:x;
   canvas.style.transform='translate3d('+x*100/460+'%,'+y*100/390+'%,0)';
  }
- const value=tool===0?emf:tool===2&&on?temp.toFixed(1):tool===7?hand(s,p)?.charges:tool===4&&p.answer>s.t;
+ const value=tool===2&&on?temp.toFixed(1):tool===7?hand(s,p)?.charges:tool===4&&p.answer>s.t;
  const old=displays.get(canvas);
  if(!smoking&&!(tool===4&&p.radio>s.t)&&old&&old.tool===tool&&old.on===on&&old.failed===failed&&old.value===value)return;
  if(smoking||tool===4&&p.radio>s.t)displays.delete(canvas);
@@ -74,7 +75,7 @@ export function device(canvas,s,p,time){
   rect(-85,74,135,88,15,rubber,'#474e47');rect(-72,86,109,65,7,'#11211a','#090908');
   for(let j=0;j<12;j++)rect(-72+9*j,179,4,57,2,'#0d1010');
  }else{
-  if(tool===4||tool===0){rect(42,-101,12,137,5,'#151719','#373938');rect(36,-11,24,22,4,shell)}
+  if(tool===4){rect(42,-101,12,137,5,'#151719','#373938');rect(36,-11,24,22,4,shell)}
   if(tool===1||tool===6){
    rect(-55,28,110,285,26,rubber,rim);
    rect(-73,0,146,82,16,shell,rim);
@@ -83,24 +84,12 @@ export function device(canvas,s,p,time){
   }else{
    rect(-92,-10,184,336,23,'#090c0b','#393c35');rect(-85,-7,166,331,19,shell,rim);
    rect(-74,5,144,216,11,'#1e2729','#08090b');
-   label(['МАЯК • 5','','ТМ — 03','','R • 104'][tool],0,32,14);
-   if(tool===0){
-    rect(-66,45,132,54,7,'#0b1010',rim);
-    for(let j=0;j<5;j++){
-     let color=['#79ed8f','#bddf62','#f6db51','#f78232','#fc3e2c'][j];
-     c.shadowBlur=j<emf?15:0;c.shadowColor=color;
-     rect(-57+j*24,58,17,25,7,j<emf?color:'#373d36');
-     c.shadowBlur=0;label(j+1,-49+j*24,118,13);
-    }
-    for(let j=0;j<7;j++)rect(-51,140+8*j,103,4,2,'#101313');
-    label(failed?'':on?'ВКЛ':'ВЫКЛ',0,211,12,on?'#9ac490':'#928678');
-   }else{
-    rect(-66,45,132,71,5,'#040906','#485753');rect(-60,52,120,55,2,'#96aa83');
-    label(failed?'— —':!on?'OFF':tool===2?temp.toFixed(1)+'°':(p.radio>s.t?(87+(time*21)%21).toFixed(1):'88.0'),0,91,31,'#182b20');
-    label(tool===2?'°C  /  AIR':'FM  /  MHz',0,136,12);
-    for(let j=-1;j<=1;j++)rect(j*39-15,154,31,32,7,j===0?orange:'#101417','#4c504c');
-    if(tool===4){rect(-57,200,14,7,3,on&&p.answer>s.t?'#f69438':'#443b26');label('RX',-25,207,10)}
-   }
+   label(tool===2?'ТМ — 03':'R • 104',0,32,14);
+   rect(-66,45,132,71,5,'#040906','#485753');rect(-60,52,120,55,2,'#96aa83');
+   label(failed?'— —':!on?'OFF':tool===2?temp.toFixed(1)+'°':(p.radio>s.t?(87+(time*21)%21).toFixed(1):'88.0'),0,91,31,'#182b20');
+   label(tool===2?'°C  /  AIR':'FM  /  MHz',0,136,12);
+   for(let j=-1;j<=1;j++)rect(j*39-15,154,31,32,7,j===0?orange:'#101417','#4c504c');
+   if(tool===4){rect(-57,200,14,7,3,on&&p.answer>s.t?'#f69438':'#443b26');label('RX',-25,207,10)}
    for(const x of [-77,70])for(const y of [12,234])rect(x,y,7,7,4,'#080a0c',rim);
   }
  }
@@ -112,7 +101,7 @@ export function device(canvas,s,p,time){
 
 // A brief view of the four pockets. No item names, key labels or event messages.
 const outlines=[
- 'M7 6H21V25H7ZM9 1V6M10 10H11M14 10H15M18 10H19M10 17H18M10 20H18',
+ 'M7 5Q7 2 14 2T21 5V11L18 16L17 25H11L10 16L7 11ZM9 6H9.2M11.5 6H11.7M14 6H14.2M16.5 6H16.7M19 6H19.2M11 10V11M16 10H17V11H16ZM13 14H15M13 18H15M13 21H15',
  'M8 3H20V9L17 13V25H11V13L8 9ZM9 7H19M12 17H16M12 20H16',
  'M11 16V5A3 3 0 0 1 17 5V16A5 5 0 1 1 11 16ZM14 11V21M21 5H24M21 10H23',
  'M2 7H18V22H2ZM18 12L26 8V21L18 17M6 4H14M6 18H9',

@@ -1,10 +1,12 @@
 'use strict';
 const {createServer} = require('http');
-const {readFile} = require('fs');
-const {randomBytes} = require('crypto');
+const {readFile,readFileSync} = require('fs');
+const {randomBytes,createHash} = require('crypto');
 const {WebSocketServer,WebSocket} = require('ws');
 const files={'/':'text/html','/ui.css':'text/css','/vendor/three.js':'text/javascript','/vendor/LICENSE.txt':'text/plain'};
-for(const name of ['app','world','radio','logic','link','instruments','station','models','controls','motion']) files['/'+name+'.mjs']='text/javascript';
+for(const name of ['app','world','radio','logic','link','instruments','station','models','controls','motion','emf','grip']) files['/'+name+'.mjs']='text/javascript';
+const emf=readFileSync(__dirname+'/web/assets/emf-05.glb');
+const modelTag='"'+createHash('sha256').update(emf).digest('hex')+'"';
 const srv=createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -14,6 +16,14 @@ const srv=createServer((req,res)=>{
   let url=req.url.split('?')[0];
   if(url==='/favicon.ico'){res.writeHead(204);res.end();return}
   if(url==='/health'){res.end('zaton-ok');return}
+  if(url==='/assets/emf-05.glb'){
+    res.setHeader('Cache-Control','public, no-cache');
+    res.setHeader('ETag',modelTag);
+    if(req.headers['if-none-match']===modelTag){res.writeHead(304);res.end();return}
+    res.setHeader('Content-Type','model/gltf-binary');
+    res.setHeader('Content-Length',emf.length);
+    res.end(req.method==='HEAD'?undefined:emf);return;
+  }
   if(!Object.prototype.hasOwnProperty.call(files,url)){res.writeHead(404);res.end();return}
   readFile(__dirname+'/web/'+(url==='/'?'index.html':url.slice(1)),(err,data)=>{
     if(err){res.writeHead(404);res.end();return}

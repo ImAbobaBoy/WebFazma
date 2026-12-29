@@ -102,32 +102,26 @@ export function makeGear(o,{mesh,block,rect,basic,canvasMat,plaque}){
     pen.position.set(f?.33:.31,.09,f?.225:0);pen.rotation.set(0,f?1.13:.14,0);
    }
   };
- }else if(k===0||k===2||k===4){
-  const body=k===2?0xd39b32:k===4?0x4d6355:0x343d41;
+ }else if(k===2||k===4){
+  const body=k===2?0xd39b32:0x4d6355;
   box(0,.058,0,.217,.106,.362,ink);box(0,.111,0,.203,.038,.342,body);
   for(const a of [-1,1])box(a*.109,.073,0,.018,.085,.275,rubber);
   box(0,.134,-.067,.181,.019,.106,ink);
-  if(k===0){
-   const lights=[0x65ef72,0xa9d747,0xf2d13d,0xf48e30,0xed492d].map((c,j)=>light((j-2)*.034,.149,-.068,.022,.015,.069,c));
-   for(let j=0;j<6;j++)box(0,.135,.023+j*.018,.137,.012,.008,ink);
-   for(let j=0;j<5;j++)box((j-2)*.034,.145,-.068,.022,.008,.069,[0x267d4a,0x5c7738,0xc0a63e,0x9d552b,0x873632][j]);
-   root.userData.update=(s,item,fail)=>lights.forEach((m,j)=>m.visible=item.on&&!fail&&j<(item.level||1));
-  }else{
-   const lcd=face(0,.147,-.067,.154,.073,canvasMat(216,88,c=>{}));lcd.name='led';
-   let previous='';
-   root.userData.update=(s,item,fail)=>{
-    const value=!item.on?'OFF':fail?'--':k===2?(item.temp??12).toFixed(1)+'°':'88.0';
-    if(value===previous)return;
-    previous=value;
-    const map=lcd.material.map,c=map.image.getContext('2d');
-    c.fillStyle=item.on?'#b4c797':'#465047';c.fillRect(0,0,216,88);c.fillStyle='#182219';
-    c.font='bold 64px Consolas, monospace';c.textAlign='center';c.fillText(value,108,66);map.needsUpdate=true;
-   };
-   for(let i=-1;i<2;i++)cylinder(i*.052,.145,.041,.018,.024,i===0?0xab4121:ink);
-   if(k===4)for(let i=-3;i<4;i++)box(.022*i,.137,.113,.009,.009,.061,ink);
-   if(k===2)cylinder(0,.079,-.199,.045,.089,metal,true);
-  }
-  if(k!==2)cylinder(.08,.063,-.265,.011,.216,ink,true);
+  const lcd=face(0,.147,-.067,.154,.073,canvasMat(216,88,c=>{}));lcd.name='led';
+  let previous='';
+  root.userData.update=(s,item,fail)=>{
+   const value=!item.on?'OFF':fail?'--':k===2?(item.temp??12).toFixed(1)+'°':'88.0';
+   if(value===previous)return;
+   previous=value;
+   const map=lcd.material.map,c=map.image.getContext('2d');
+   c.fillStyle=item.on?'#b4c797':'#465047';c.fillRect(0,0,216,88);c.fillStyle='#182219';
+   c.font='bold 64px Consolas, monospace';c.textAlign='center';c.fillText(value,108,66);map.needsUpdate=true;
+  };
+  for(let i=-1;i<2;i++)cylinder(i*.052,.145,.041,.018,.024,i===0?0xab4121:ink);
+  if(k===4){
+   for(let i=-3;i<4;i++)box(.022*i,.137,.113,.009,.009,.061,ink);
+   cylinder(.08,.063,-.265,.011,.216,ink,true);
+  }else cylinder(0,.079,-.199,.045,.089,metal,true);
  }else if(k===1){
   cylinder(0,.077,.038,.059,.324,0x373341,true);
   cylinder(0,.077,-.122,.062,.1,0x242126,true,.087);

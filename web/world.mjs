@@ -1,5 +1,6 @@
 import * as T from './vendor/three.js';
 import {detailStation,makeGear} from './models.mjs';
+import {MeterKit} from './emf.mjs';
 import {hand,protectedAt,placement,protection,norm,grace,zones,arches,floors,wallColors,interference,reading,rooms,doors,switches,wall,props,dist,room,inside,clamp,leaf,along,lockers,windows,powered,lockerOf,gear,sees} from './logic.mjs';
 const PI=Math.PI;
 const vec=(...p)=>new T.Vector3(...p);
@@ -537,13 +538,14 @@ class Workbench{
   this.station=station;this.root=new T.Group();scene.add(this.root);
   this.models=[];this.copies=[];
   for(let k=0;k<gear.length;k++){
+   if(k===0)continue;
    const source=floorItem({gear:k,setup:false}),b=new Builder();
    source.updateMatrixWorld();
    source.traverse(m=>{
     if(!m.geometry||m.name==='led')return;
     b.append(m.geometry,m.matrixWorld,m.material.color.getHex(),0);
    });
-   const proto=b.done(this.root,station);proto.visible=false;this.models.push(proto);
+   const proto=b.done(this.root,station);proto.visible=false;this.models[k]=proto;
   }
  }
  build({x,y,z,w,d,rows}){
@@ -596,7 +598,7 @@ class Workbench{
    c.strokeRect(x-scale*.255,y-scale*.376,scale*.51,scale*.75);
   }
   for(const o of items){
-   if(!o.on&&o.charges===2){
+   if(o.gear!==0&&!o.on&&o.charges===2){
     let ob=this.copies[o.id];
     if(!ob){ob=this.copies[o.id]=this.models[o.gear].clone();this.root.add(ob)}
     ob.visible=true;ob.position.set(o.x,o.y,o.z);ob.rotation.y=o.yaw;
@@ -691,6 +693,7 @@ export class World{
   const station=new T.ShaderMaterial({uniforms:u,vertexShader:vert,fragmentShader:frag});
   this.batches=landscape(sc,station);
   this.bench=new Workbench(sc,station);
+  this.meters=new MeterKit();
   this.footprint=new Footprint(sc);
   function fitting(x,y,z,w,h,d,color){
    const b=new Builder();b.add(cube,0,0,0,w,h,d,color);
@@ -888,15 +891,22 @@ export class World{
   this.footprint.draw(s,p,t);
   for(const m of this.objects.values())m.visible=false;
   for(const o of s.items){
-   if((o.state!=='floor'&&!(o.state==='table'&&(o.on||o.charges!==2)))||feed?.id===o.id)continue;
-   let key=o.id+':'+o.setup,m=this.objects.get(key);if(!m){m=floorItem(o);this.objects.set(key,m);scene.add(m)}
+   if((o.state!=='floor'&&!(o.state==='table'&&(o.gear===0||o.on||o.charges!==2)))||feed?.id===o.id)continue;
+   if(o.gear===0&&!this.meters.asset)continue;
+   const key=o.id+':'+o.setup;
+   let m=this.objects.get(key);
+   if(!m){
+    m=o.gear===0?this.meters.prop():floorItem(o);
+    this.objects.set(key,m);scene.add(m);
+   }
    m.visible=true;m.position.set(o.x,o.y||0,o.z);m.rotation.set(0,o.yaw,0);
    if(o.flight){
     const f=o.flight,v=clamp((s.t-f.at)/.38,0,1);
     m.position.set(f.x+(o.x-f.x)*v,f.y*(1-v)+v*(1-v)*1.48,f.z+(o.z-f.z)*v);
     m.rotation.x=(1-v)*PI*2;
    }
-   m.userData.update?.(s,o,interference(s,o));
+   if(o.gear===0)this.meters.rest(m,o,interference(s,o),m.position.distanceTo(cam.position),p.focus);
+   else m.userData.update?.(s,o,interference(s,o));
    for(const child of m.children){
     if(child.name==='ink')child.visible=!!o.written;
     if(child.name==='plus'||child.name==='minus')child.material.color.setHex(o.charges>(child.name==='plus'?1:0)?0xd0ab68:0x291912);
@@ -915,6 +925,7 @@ export class World{
     leg.rotation.x=q.walk&&!q.dead?(j===0?1:-1)*.45*Math.sin(t*10):0;
     f.userData.arms[j].rotation.x=-leg.rotation.x*.62;
    });
+   this.meters.carried(f,!q.dead&&q.tool===0&&!(q.smoke>s.t)?reading(s,q).emf:-1,q.crouch);
    if(!q.dead&&q.lamp&&!interference(s,q)&&count<3){
     u.teamRoom.value.setComponent(count,room(q));
     u.team.value[count].set(q.x,q.crouch?.94:1.45,q.z);
@@ -931,7 +942,13 @@ export class World{
    return (i<0?.32:u.activeLight.value[i]?.37:.002)+hit*(u.torch.value+.38*u.uv.value)/(1+.077*dd);
   };
   const tint=m=>{
-   if(!m.material||m.name==='led'||m.name==='uvPrint')return;
+   if(!m.material||m.name==='led'||m.name==='uvPrint'||m.name==='emf-contact')return;
+   if(m.userData.meter){
+    const u=m.material.uniforms;
+    u.illumination.value=levelAt(where.setFromMatrixPosition(m.matrixWorld))*1.34+.006;
+    u.night.value=+night;
+    return;
+   }
    if(m.isInstancedMesh){
     const samples=m.userData.samples;
     for(let i=0;i<samples.length;i++){
@@ -951,5 +968,8 @@ export class World{
    root.traverseVisible(tint);
   }
   this.r.render(scene,cam);
+  const held=!feed&&!me.focus&&!me.dead&&me.tool===0&&!(me.smoke>s.t);
+  const light=inside(me)?(u.activeLight.value[room(me)] ? .62 : .074):.51;
+  this.meters.draw(this.r,cam.aspect,me,t,dt,held?reading(s,me).emf:-1,held&&powered(s,me),light+u.torch.value*.56);
  }
 }

@@ -90,6 +90,8 @@ if(!args.some(s=>s.startsWith('site='))){process.env.PORT='18628';require('./ser
    document.body.innerHTML='<link rel="stylesheet" href="/ui.css"><canvas id="view"></canvas><div id="weather"></div><canvas id="device" width="920" height="780"></canvas>';
    const view=document.querySelector('#view'),hand=document.querySelector('#device');
    const start=performance.now(),w=new World(view),gl=w.r.getContext();
+   if(!await w.meters.ready)throw new Error('EMF-05 unavailable');
+   w.r.info.autoReset=false;
    if(fixed)w.r.setDrawingBufferSize(innerWidth,innerHeight,1);
    const renderer=gl.getExtension('WEBGL_debug_renderer_info');
    const env={renderer:renderer?gl.getParameter(renderer.UNMASKED_RENDERER_WEBGL):'hidden',size:[gl.drawingBufferWidth,gl.drawingBufferHeight],samples:gl.getParameter(gl.SAMPLES),setupMs:Math.round(performance.now()-start)};
@@ -119,9 +121,10 @@ if(!args.some(s=>s.startsWith('site='))){process.env.PORT='18628';require('./ser
     const base=Math.atan2(x-tx,z-tz),feed=scene==='feed'?{x,z,yaw:base,pitch,id:3}:null;
     hand.hidden=!!feed;
     const frame=t=>{
+     w.r.info.reset();
      p.yaw=base+(still?0:.28*Math.sin(t*2.7));s.t=t;
      w.draw(s,p,'a',t,feed);
-     if(!feed)device(hand,s,p,t);
+     if(!feed&&p.tool!==0)device(hand,s,p,t);
      aim(s,p);
     };
     const rgba=new Uint8Array(4);
