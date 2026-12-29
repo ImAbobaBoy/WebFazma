@@ -2,7 +2,7 @@ import {reading,powered,hand,interference} from './logic.mjs';
 const displays=new WeakMap();
 export function device(canvas,s,p,time){
  const smoking=p.smoke>s.t,tool=p.dead?-1:smoking?8:p.tool;
- if(tool===0)return; // The meter is drawn in the 3D view.
+ if(tool===0||tool===2)return; // The meter is drawn in the 3D view.
  const {temp}=reading(s,p),active=powered(s,p);
  const failed=active&&interference(s,p),on=active&&!failed;
  // Sway moves the composited layer. Only the digits, lights, charges,

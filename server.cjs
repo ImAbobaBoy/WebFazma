@@ -5,8 +5,13 @@ const {randomBytes,createHash} = require('crypto');
 const {WebSocketServer,WebSocket} = require('ws');
 const files={'/':'text/html','/ui.css':'text/css','/vendor/three.js':'text/javascript','/vendor/LICENSE.txt':'text/plain'};
 for(const name of ['app','world','radio','logic','link','instruments','station','models','controls','motion','emf','grip']) files['/'+name+'.mjs']='text/javascript';
-const emf=readFileSync(__dirname+'/web/assets/emf-05.glb');
+const models=new Map();
+for(const name of ['emf-05','ir-550']){
+const path='/assets/'+name+'.glb';
+const emf=readFileSync(__dirname+'/web'+path);
 const modelTag='"'+createHash('sha256').update(emf).digest('hex')+'"';
+models.set(path,{emf,modelTag});
+}
 const srv=createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -16,7 +21,8 @@ const srv=createServer((req,res)=>{
   let url=req.url.split('?')[0];
   if(url==='/favicon.ico'){res.writeHead(204);res.end();return}
   if(url==='/health'){res.end('zaton-ok');return}
-  if(url==='/assets/emf-05.glb'){
+  if(models.has(url)){
+    const {emf,modelTag}=models.get(url);
     res.setHeader('Cache-Control','public, no-cache');
     res.setHeader('ETag',modelTag);
     if(req.headers['if-none-match']===modelTag){res.writeHead(304);res.end();return}

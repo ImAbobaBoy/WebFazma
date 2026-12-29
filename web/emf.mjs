@@ -77,6 +77,9 @@ const vertexShader=`
 const fragmentShader=`
  uniform sampler2D finishMap,ormMap,grainMap;
  uniform float level,illumination,night,swing;
+ #ifdef IR
+ uniform sampler2D lcd;
+ #endif
  varying vec2 coord;
  varying vec3 localPos,viewPos,viewNormal;
  varying vec4 viewTangent;
@@ -110,6 +113,13 @@ const fragmentShader=`
   vec3 refl=sky+soft*vec3(2.4,2.25,2.1)+edge*vec3(1.47,1.79,2.14)+upper*vec3(2.9,2.62,2.26)+small*vec3(1.45);
   vec3 ambient=vec3(.274,.285,.32)+.86*sat(dot(key,N))*vec3(1.,.945,.862)+.23*max(N.x,0.)*vec3(.72,.86,1.);
   vec3 c=(A*ambient*(1.-metal*.92)+F*refl)*illumination*ao;
+  #ifdef IR
+  if(part>.5&&part<1.5&&level>-900.){
+   vec2 st=(localPos.xy-vec2(0.,.051))/.0318+.5;
+   vec3 panel=texture2D(lcd,st).rgb;
+   c=panel*(.73+.21*nv)+F*refl*.22;
+  }
+  #else
   if(level>.5){
    // The wells and nearby housing catch a little green light, even with
    // the flashlight switched off. Positions are in metres, local to the mesh.
@@ -124,11 +134,48 @@ const fragmentShader=`
     c+=shine*(.68+.46*nv);
    }
   }
+  #endif
   c=mix(c,dot(c,vec3(.262,.644,.094))*vec3(.64,1.25,.84),night);
   gl_FragColor=vec4(c,1.);
   #include <colorspace_fragment>
  }
 `;
+function screen(m){
+ const canvas=document.createElement('canvas');
+ canvas.width=canvas.height=256;
+ const ctx=canvas.getContext('2d'),tex=new T.CanvasTexture(canvas);
+ tex.colorSpace=T.SRGBColorSpace;
+ m.uniforms.lcd={value:tex};
+ let last;
+ m.userData.display=t=>{
+  m.uniforms.level.value=t;
+  if(t<-900)return;
+  const value=t.toFixed(1);
+  if(last===value)return;
+  last=value;
+  const wash=ctx.createRadialGradient(114,132,34,126,126,166);
+  wash.addColorStop(0,'#dbefd6');wash.addColorStop(1,'#93aa98');
+  ctx.fillStyle=wash;ctx.fillRect(0,0,256,256);
+  ctx.strokeStyle=ctx.fillStyle='#182820';ctx.lineWidth=5;
+  ctx.strokeRect(171,33,51,25);ctx.fillRect(223,40,6,11);
+  for(let i=0;i<4;i++)ctx.fillRect(177+i*11,38,8,15);
+  ctx.beginPath();ctx.roundRect(35,25,11,38,6);ctx.stroke();
+  ctx.beginPath();ctx.arc(40,64,9,0,Math.PI*2);ctx.fill();
+  ctx.font='bold 34px Arial';ctx.fillText('°C',201,174);
+  ctx.save();ctx.translate(191,104);ctx.transform(1,0,-.055,1,0,0);
+  for(const ch of [...value].reverse()){
+   if(ch==='.'){ctx.translate(-11,0);ctx.fillRect(1,76,8,8);continue}
+   ctx.translate(-43,0);
+   const mask=ch==='-'?64:[63,6,91,79,102,109,125,7,127,111][+ch];
+   [[4,0,0],[32,4,1],[32,45,1],[4,81,0],[1,45,1],[1,4,1],[4,40,0]].forEach(([x,y,r],j)=>{
+    ctx.save();ctx.translate(x,y);if(r)ctx.rotate(Math.PI/2);
+    ctx.globalAlpha=mask&(1<<j)?1:.042;
+    ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(4,-4);ctx.lineTo(25,-4);ctx.lineTo(29,0);ctx.lineTo(25,4);ctx.lineTo(4,4);ctx.fill();ctx.restore();
+   });
+  }
+  ctx.restore();tex.needsUpdate=true;
+ };
+}
 export function meterMesh(asset,detail=0){
  const [finish,orm,grain]=asset.maps;
  const m=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:{
@@ -136,8 +183,9 @@ export function meterMesh(asset,detail=0){
   illumination:{value:1},night:{value:0},swing:{value:0},
   level:{value:0},press:{value:0}
  }});
+ if(asset.ir){m.defines={IR:1};screen(m);detail=0}
  const meter=new T.Mesh(asset.geometry[detail],m);
- meter.name='EMF-05';
+ meter.name=asset.ir?'IR-550':'EMF-05';
  return meter;
 }
 const pose=-Math.PI*.5+.068;
@@ -178,19 +226,24 @@ function softContact(){
  mesh.rotation.x=-Math.PI*.5;mesh.name='emf-contact';
  return mesh;
 }
-async function loadAsset(){
- const address=new URL('./assets/emf-05.glb',import.meta.url);
+async function loadAsset(ir){
+ const address=new URL(ir?'./assets/ir-550.glb':'./assets/emf-05.glb',import.meta.url);
  const res=await fetch(address);
  if(!res.ok)throw Error('EMF-05 '+res.status);
  return decodeMeter(await res.arrayBuffer());
 }
 export class MeterKit{
- constructor(){
+ constructor(ir=false){
+  this.ir=ir;
   this.scene=new T.Scene();
   this.camera=new T.PerspectiveCamera(33,1,.04,1.4);
-  this.ready=loadAsset().catch(()=>loadAsset()).then(asset=>{
-   this.asset=asset;this.hand=meterMesh(asset);
+  this.ready=loadAsset(ir).catch(()=>loadAsset(ir)).then(asset=>{
+   asset.ir=ir;this.asset=asset;this.hand=meterMesh(asset);
    this.hand.add(makeGrip(this.hand.material.uniforms.illumination,asset.maps[2]));
+   if(ir){
+    this.hand.children[0].scale.set(.82,1,.75);
+    this.hand.children[0].position.set(0,-.006,.002);
+   }
    this.scene.add(this.hand);
    this.height=standHeight(asset.geometry[0]);
    this.contact=softContact();
@@ -206,6 +259,13 @@ export class MeterKit{
  }
  rest(group,item,fail,distance,zoom){
   const m=group.children[0];
+  if(this.ir){
+   m.scale.setScalar(2.42);
+   m.rotation.set(0,-.12,Math.PI/2,'YXZ');
+   m.position.set(0,.054,.04);
+   m.material.userData.display(item.on&&!fail?item.temp:-999);
+   return;
+  }
   if(!group.children[1])group.add(this.contact.clone());
   const shadow=group.children[1];
   shadow.visible=!item.flight;
@@ -219,23 +279,25 @@ export class MeterKit{
   m.material.uniforms.level.value=item.on&&!fail?item.level||1:0;
  }
  carried(body,emf,crouch){
-  let group=body.userData.emitter;
+  const key=this.ir?'ir':'emitter';
+  let group=body.userData[key];
   if(group)group.visible=false;
-  if(emf<0||!this.asset)return;
+  if((this.ir?emf===null:emf<0)||!this.asset)return;
   if(!group){
-   group=body.userData.emitter=this.prop();
+   group=body.userData[key]=this.prop();
    body.add(group);
    group.position.set(-.31,1.345,.677);
    group.rotation.set(-.54,Math.PI,.05,'YXZ');
    group.scale.setScalar(1.63);
   }
   group.scale.y=1.63/(crouch ? .7 : 1);
-  group.children[0].material.uniforms.level.value=emf;
+  if(this.ir)group.children[0].material.userData.display(emf);
+  else group.children[0].material.uniforms.level.value=emf;
   group.visible=true;
   body.userData.arms[0].rotation.x=-1.35;
  }
  draw(renderer,aspect,p,now,dt,level,power,brightness){
-  if(level<0||!this.hand){this.active=false;return}
+  if((this.ir?level===null:level<0)||!this.hand){this.active=false;return}
   const camera=this.camera,m=this.hand,u=m.material.uniforms;
   if(!this.active){
    this.yaw=p.yaw;this.pitch=p.pitch;this.sway=0;this.bob=0;this.lean=0;
@@ -257,6 +319,12 @@ export class MeterKit{
   const beat=Math.sin(now*1.73),walk=this.bob*Math.sin(now*11);
   m.rotation.set(-.255+this.lean+walk*.013,.306+this.sway+.017*beat,.122+this.sway*.27+.009*beat+this.bob*.021*Math.sin(now*5.5),'ZXY');
   m.position.set(this.sway*.026+.00081*beat,this.lean*.027+walk*.0016+.00088*beat,-.42/amp);
+  if(this.ir){
+   m.rotation.y=-.39+this.sway;
+   m.rotation.x=-.11+this.lean;
+   m.position.z+=.043;
+   m.material.userData.display(level);
+  }
   u.swing.value=.14*Math.sin(p.yaw)+this.sway;
   u.press.value=Math.sin(Math.PI*Math.min((now-this.pressTime)/.18,1));
   u.illumination.value=brightness;

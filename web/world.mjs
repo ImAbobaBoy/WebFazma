@@ -538,7 +538,7 @@ class Workbench{
   this.station=station;this.root=new T.Group();scene.add(this.root);
   this.models=[];this.copies=[];
   for(let k=0;k<gear.length;k++){
-   if(k===0)continue;
+   if(k===0||k===2)continue;
    const source=floorItem({gear:k,setup:false}),b=new Builder();
    source.updateMatrixWorld();
    source.traverse(m=>{
@@ -598,7 +598,7 @@ class Workbench{
    c.strokeRect(x-scale*.255,y-scale*.376,scale*.51,scale*.75);
   }
   for(const o of items){
-   if(o.gear!==0&&!o.on&&o.charges===2){
+   if(o.gear!==0&&o.gear!==2&&!o.on&&o.charges===2){
     let ob=this.copies[o.id];
     if(!ob){ob=this.copies[o.id]=this.models[o.gear].clone();this.root.add(ob)}
     ob.visible=true;ob.position.set(o.x,o.y,o.z);ob.rotation.y=o.yaw;
@@ -693,7 +693,7 @@ export class World{
   const station=new T.ShaderMaterial({uniforms:u,vertexShader:vert,fragmentShader:frag});
   this.batches=landscape(sc,station);
   this.bench=new Workbench(sc,station);
-  this.meters=new MeterKit();
+  this.meters=new MeterKit();this.ir=new MeterKit(true);
   this.footprint=new Footprint(sc);
   function fitting(x,y,z,w,h,d,color){
    const b=new Builder();b.add(cube,0,0,0,w,h,d,color);
@@ -891,12 +891,13 @@ export class World{
   this.footprint.draw(s,p,t);
   for(const m of this.objects.values())m.visible=false;
   for(const o of s.items){
-   if((o.state!=='floor'&&!(o.state==='table'&&(o.gear===0||o.on||o.charges!==2)))||feed?.id===o.id)continue;
-   if(o.gear===0&&!this.meters.asset)continue;
+   if((o.state!=='floor'&&!(o.state==='table'&&(o.gear===0||o.gear===2||o.on||o.charges!==2)))||feed?.id===o.id)continue;
+   const kit=o.gear===2?this.ir:o.gear===0?this.meters:null;
+   if(kit&&!kit.asset)continue;
    const key=o.id+':'+o.setup;
    let m=this.objects.get(key);
    if(!m){
-    m=o.gear===0?this.meters.prop():floorItem(o);
+    m=kit?kit.prop():floorItem(o);
     this.objects.set(key,m);scene.add(m);
    }
    m.visible=true;m.position.set(o.x,o.y||0,o.z);m.rotation.set(0,o.yaw,0);
@@ -905,7 +906,7 @@ export class World{
     m.position.set(f.x+(o.x-f.x)*v,f.y*(1-v)+v*(1-v)*1.48,f.z+(o.z-f.z)*v);
     m.rotation.x=(1-v)*PI*2;
    }
-   if(o.gear===0)this.meters.rest(m,o,interference(s,o),m.position.distanceTo(cam.position),p.focus);
+   if(kit)kit.rest(m,o,interference(s,o),m.position.distanceTo(cam.position),p.focus);
    else m.userData.update?.(s,o,interference(s,o));
    for(const child of m.children){
     if(child.name==='ink')child.visible=!!o.written;
@@ -925,6 +926,7 @@ export class World{
     leg.rotation.x=q.walk&&!q.dead?(j===0?1:-1)*.45*Math.sin(t*10):0;
     f.userData.arms[j].rotation.x=-leg.rotation.x*.62;
    });
+   this.ir.carried(f,!q.dead&&q.tool===2&&!(q.smoke>s.t)?(reading(s,q).temp??-999):null,q.crouch);
    this.meters.carried(f,!q.dead&&q.tool===0&&!(q.smoke>s.t)?reading(s,q).emf:-1,q.crouch);
    if(!q.dead&&q.lamp&&!interference(s,q)&&count<3){
     u.teamRoom.value.setComponent(count,room(q));
@@ -970,6 +972,8 @@ export class World{
   this.r.render(scene,cam);
   const held=!feed&&!me.focus&&!me.dead&&me.tool===0&&!(me.smoke>s.t);
   const light=inside(me)?(u.activeLight.value[room(me)] ? .62 : .074):.51;
+  const irHeld=!feed&&!me.focus&&!me.dead&&me.tool===2&&!(me.smoke>s.t);
+  this.ir.draw(this.r,cam.aspect,me,t,dt,irHeld?(reading(s,me).temp??-999):null,irHeld&&powered(s,me),light+u.torch.value*.56);
   this.meters.draw(this.r,cam.aspect,me,t,dt,held?reading(s,me).emf:-1,held&&powered(s,me),light+u.torch.value*.56);
  }
 }
