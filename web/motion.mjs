@@ -39,7 +39,11 @@ export class MotionLog{
   // A changed door or a collision may invalidate a step. Only a genuinely
   // rejected move across a barrier requires resynchronising both sides.
   if(error>1.15||!clear(p.x,p.z,false,.21,s)&&clear(acknowledged.x,acknowledged.z,false,.21,s)){
+   // Keep movement made since this sample, including the unsent part of
+   // the current frame. Trace from the valid side of any changed barrier.
+   const x=p.x+dx,z=p.z+dz;
    p.x=acknowledged.x;p.z=acknowledged.z;
+   move(p,x-p.x,z-p.z,!!s.hunt&&inside(p),s);
    this.dx=this.dz=0;
   }else{
    this.dx=dx;this.dz=dz;

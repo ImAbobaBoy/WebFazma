@@ -35,7 +35,12 @@ const errors=[];
      if(!ctor)continue;
      const send=ctor.prototype.send;
      ctor.prototype.send=function(data){
-      const packet=JSON.parse(data),s=packet.k==='relay'?packet.data?.s:packet.s;
+      const packet=JSON.parse(data),msg=packet.k==='relay'?packet.data:packet,s=msg?.s;
+      if(window.dropSprint&&!window.dropSprint.resumed&&msg?.k==='motion'&&msg.run){
+       if(msg.x-window.dropSprint.x<2.2){window.dropSprint.skipped++;return}
+       window.dropSprint.resumed=true;
+      }
+      if(s?.players)window.guestPosition=Object.values(s.players).find(p=>p.name==='Июнь');
       if(s?.players)window.hostPosition=Object.values(s.players).find(p=>p.name==='Май');
       return send.apply(this,arguments);
      };
@@ -87,6 +92,17 @@ const errors=[];
   await b.click('[data-do=pick3]');await b.click('[data-do=back]');await a.waitForTimeout(800);
   await a.keyboard.press('j');assert((await a.innerText('#sheet')).includes('Июнь · 100% · Ревенант'));
   assert(await a.isDisabled('[data-do=return]'));await a.keyboard.press('j');
+  if(process.argv.includes('--gap')){
+   const x=await a.evaluate(()=>window.guestPosition.x);
+   await b.evaluate(x=>window.dropSprint={x,skipped:0},x);
+   await b.keyboard.down('Shift');await b.keyboard.down('d');
+   try{
+    await b.waitForFunction(()=>window.dropSprint.resumed,null,{timeout:3500,polling:20});
+    await a.waitForFunction(x=>window.guestPosition.x-x>=2.2,x,{timeout:2000,polling:20});
+   }finally{await b.keyboard.up('d');await b.keyboard.up('Shift')}
+   const skipped=await b.evaluate(()=>window.dropSprint.skipped);
+   assert(skipped>1);console.log('Guest sprint accepted after skipped packets:',skipped);
+  }
   async function drive(key,arrived){
    await a.keyboard.down(key);
    try{await a.waitForFunction(arrived,null,{timeout:8500,polling:30})}

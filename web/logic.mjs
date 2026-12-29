@@ -12,6 +12,7 @@ export const possible=(k,marks)=>marks.every((v,i)=>!v||k.e.includes(i)===(v===1
 export const gear=['Измеритель ЭМП','УФ-фонарь','Термометр','Видеокамера','Радиоприёмник','Блокнот','Проектор','Распятие','Благовоние','Соль','Тоник'];
 export const slotsCount=4;
 export const protection=3;
+export const sprintSpeed=3.35;
 export const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export const norm=(x,y)=>Math.atan2(Math.sin(x-y),Math.cos(x-y));
 export const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
@@ -391,8 +392,13 @@ export function input(game,id,m,local=false){
   p.x=m.x;p.z=m.z;
  }else{
   if(!Number.isSafeInteger(m.seq)||m.seq<=p.ack)return;
+  // Switching between the relay and P2P can skip samples. Only allow extra
+  // distance for actual elapsed simulation time, never for a sequence jump alone.
+  const times=game.motionAt??=new Map();
+  const gap=m.seq>p.ack+1?clamp(s.t-(times.get(id)??0),0,1.5):0;
+  times.set(id,s.t);
   p.ack=m.seq;
-  if(dist(m,p)<1.9&&(!s.hunt||inside(m)===inside(p)))move(p,m.x-p.x,m.z-p.z,!!s.hunt&&inside(p),s);
+  if(dist(m,p)<Math.max(1.9,sprintSpeed*gap+.15)&&(!s.hunt||inside(m)===inside(p)))move(p,m.x-p.x,m.z-p.z,!!s.hunt&&inside(p),s);
  }
  p.yaw=m.yaw;p.pitch=clamp(m.pitch,-1.5,1.5);p.crouch=!!m.crouch;p.lamp=!!m.lamp;
  p.voice=!!m.voice;p.radioTalk=!!m.radioTalk;p.walk=!!m.walk;p.run=p.walk&&!!m.run;

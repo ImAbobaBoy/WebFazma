@@ -322,6 +322,31 @@ for(let count=1;count<=4;count++){
  s.hunt={start:1};me.z=5.1;history.receive(s,me,barrier,false);assert.equal(me.z,4.81);
 }
 {
+ // After a gap in motion packets the host can still validate a legal sprint.
+ const g=createGame(list),s=g.s,p=s.players.a;
+ Object.assign(p,{x:0,z:10});
+ const me={...p},history=new MotionLog();
+ input(g,'a',{...me,seq:history.record(me)});
+ for(let i=0;i<14;i++){
+  s.t+=.05;move(me,0,-.1675,false,s);
+  const seq=history.record(me);
+  if(i===13)input(g,'a',{...me,seq});
+ }
+ history.receive(s,me,p,false);history.correct(s,me,.05);
+ assert(Math.abs(me.z-7.655)<1e-6&&Math.abs(p.z-me.z)<1e-6,'late sprint was rolled back to '+me.z);
+ input(g,'a',{...me,seq:history.record(me),z:4});
+ assert(Math.abs(p.z-7.655)<1e-6,'instant teleport accepted');
+}
+{
+ // A large correction along one axis must retain later movement along the other.
+ const s=createGame(list).s,me={x:1.5,z:10},history=new MotionLog();
+ const ack=history.record(me);
+ me.z-=.18;history.record(me);me.z-=.1;
+ history.receive(s,me,{ack,x:0,z:10},false);
+ assert(Math.abs(me.z-9.72)<1e-6,'lost steps since acknowledged turn');
+ assert.equal(me.x,0);
+}
+{
  const saved=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
  const db=new Map();
  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{setItem:(k,v)=>db.set(k,v),getItem:k=>db.get(k)}});

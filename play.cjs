@@ -38,7 +38,7 @@ process.env.PORT='18622';require('./server.cjs');
   const scale=prefs.sensitivity*.000021;
   await p.evaluate(([x,y])=>{
    const n=Math.max(1,Math.ceil(Math.hypot(x,y)/90));
-   for(let i=0;i<n;i++)window.dispatchEvent(new MouseEvent('mousemove',{movementX:Math.round((i+1)*x/n)-Math.round(i*x/n),movementY:Math.round((i+1)*y/n)-Math.round(i*y/n)}));
+   for(let i=0;i<n;i++)window.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',movementX:Math.round((i+1)*x/n)-Math.round(i*x/n),movementY:Math.round((i+1)*y/n)-Math.round(i*y/n)}));
   },[-dx/scale,-dy/scale]);
  };
  const face=async(x,z,y=1.5)=>{
@@ -62,6 +62,41 @@ process.env.PORT='18622';require('./server.cjs');
  await pic('menu');
  await p.click('#solo');await locked();await pic('yard');
  assert.equal((await state()).open,'');assert((await state()).me.slots.every(n=>n<0));
+ await p.keyboard.down('w');
+ const {start,walked,swept,fast}=await p.evaluate(()=>{
+  const pose=()=>{const {x,z,yaw,pitch}=window.readScene().me;return {x,z,yaw,pitch}};
+  const start=pose();
+  const mouse=(x,y)=>new PointerEvent('pointermove',{pointerType:'mouse',movementX:x,movementY:y});
+  // Isolated recenter events well after pointer lock, while walking.
+  for(const [x,y] of [[830,0],[0,-384],[170,0]]){
+   window.dispatchEvent(mouse(x,y));
+   window.advance(50,true);
+  }
+  const walked=pose();
+  // A fast sweep batched by the browser must retain every real report.
+  const sweep=mouse(830,0);
+  sweep.getCoalescedEvents=()=>Array.from({length:10},()=>mouse(83,0));
+  window.dispatchEvent(sweep);
+  const swept=pose();
+  for(let i=0;i<10;i++)window.dispatchEvent(mouse(-83,0));
+  window.dispatchEvent(mouse(145,0));window.dispatchEvent(mouse(150,0));
+  const fast=pose();
+  window.dispatchEvent(mouse(-145,0));window.dispatchEvent(mouse(-150,0));
+  return {start,walked,swept,fast};
+ });
+ await p.keyboard.up('w');
+ assert.deepEqual([walked.yaw,walked.pitch],[start.yaw,start.pitch]);
+ assert(Math.abs(walked.x-start.x+.2625*Math.sin(start.yaw))<1e-6);
+ assert(Math.abs(walked.z-start.z+.2625*Math.cos(start.yaw))<1e-6);
+ assert(Math.abs(swept.yaw-start.yaw+830*.0021)<1e-6);
+ assert(Math.abs(fast.yaw-start.yaw+295*.0021)<1e-6);
+ await hold('s',150);
+ await p.mouse.move(640,380);
+ const yaw=(await state()).me.yaw;
+ await p.mouse.move(653,380);
+ const delta=(await state()).me.yaw-yaw;
+ assert(Math.abs(delta+13*.0021)<1e-6,'mouse lost or double-counted');
+ console.log('Recenter rejection, fast sweep and native mouse OK');
  await press('Escape');await p.waitForSelector('[data-do="controls"]');
  await pic('settings');
  await p.click('[data-bind=lamp]');await press('f');
@@ -81,6 +116,7 @@ process.env.PORT='18622';require('./server.cjs');
  await press('c');await advance(220);assert((await state()).me.crouch);await press('c');assert(!(await state()).me.crouch);
  await press('j');await pic('journal');await press('j');await locked();
  await p.reload();await p.click('#solo');await locked();
+ assert(await p.evaluate(()=>!!document.pointerLockElement),'pointer lock failed');
  assert.equal((await state()).prefs.keys.lamp,'KeyL');
  assert.equal((await state()).voice,0);
  await press('Escape');await p.waitForSelector('[data-do="controls"]');await button('controls');await button('reset');await button('back');

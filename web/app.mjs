@@ -1,4 +1,4 @@
-import {zones,wall,doors,props,interference,clues,kinds,powered,aim,rooms,ready,possible,createGame,finish,tick,act,input,move,inside,reading,clamp,disconnect,placement,hand,deployables} from './logic.mjs';
+import {zones,wall,doors,props,interference,clues,kinds,powered,aim,rooms,ready,possible,createGame,finish,tick,act,input,move,inside,reading,clamp,disconnect,placement,hand,deployables,sprintSpeed} from './logic.mjs';
 import {World} from './world.mjs';
 import {Radio} from './radio.mjs';
 import {Link} from './link.mjs';
@@ -8,7 +8,7 @@ import {MotionLog} from './motion.mjs';
 const $=s=>document.getElementById(s),canvas=$('view'),sheet=$('sheet'),modal=$('modal'),radio=new Radio();
 const net=new Link(handle),prefs=new Controls(),settings=new Settings(sheet,prefs,applyAudio);
 let world,game,s,me,open='',log=Array(7).fill(0),choice=-1,serverTime=-1;
-let feed=null,history,locked=false,lookDrag=false,lockedAt=0;
+let feed=null,history,locked=false,lookDrag=false;
 let lastEvent=0,lastBeep=0,run=3,recover=0,keys={},lastMove=0,blockedUntil=0;
 const solo=()=>net.id==='local',lead=()=>net.host===net.id;
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -137,11 +137,12 @@ function lock(){
 document.addEventListener('pointerlockchange',()=>{
  const was=locked;
  locked=document.pointerLockElement===canvas;
- if(locked){lockedAt=performance.now();lookDrag=false}
+ lastLook=-Infinity;
+ if(locked)lookDrag=false;
  if(was&&!locked&&s&&!s.done&&!open)preferences();
 });
 function release(){
- keys={};lookDrag=false;net.speak(false);
+ keys={};lookDrag=false;lastLook=-Infinity;net.speak(false);
  if(me)me.preview=me.voice=me.radioTalk=me.walk=me.run=me.focus=false;
 }
 function back(){
@@ -307,14 +308,33 @@ window.addEventListener('mousedown',e=>{
  press('Mouse'+e.button);
 });
 window.addEventListener('mouseup',e=>{lookDrag=false;lift('Mouse'+e.button)});
-window.addEventListener('mousemove',e=>{
- if(!me||open||feed!==null||(!locked&&!lookDrag))return;
- const x=e.movementX,y=e.movementY;
- // Some platforms emit a cursor warp when Pointer Lock recentres the mouse.
- if(locked&&performance.now()-lockedAt<65&&(Math.abs(x)>100||Math.abs(y)>100))return;
- if(Math.abs(x)>innerWidth*.85||Math.abs(y)>innerHeight*.85)return;
+// Inspect individual mouse reports. A fast sweep may cover the whole screen
+// in one rendered frame, whereas a cursor warp arrives as one large jump.
+let lastLook=-Infinity,lastX=0,lastY=0,pendingLook=false;
+function look({movementX:x,movementY:y,timeStamp:t}){
+ if(!Number.isFinite(x)||!Number.isFinite(y)||(!x&&!y))return;
+ const size=Math.max(Math.abs(x),Math.abs(y));
+ if(size>320){lastLook=-Infinity;return}
+ // A low polling rate can also produce large reports. Only defer the first
+ // suspect one, and restore it if a similar report immediately follows.
+ const previous=Math.max(Math.abs(lastX),Math.abs(lastY));
+ const follows=t-lastLook<=32&&x*lastX+y*lastY>0&&size<=previous*3;
+ const defer=size>100&&!follows;
+ if(pendingLook&&follows&&size>=previous*.6)rotate(lastX,lastY);
+ pendingLook=defer;
+ lastLook=t;lastX=x;lastY=y;
+ if(!defer)rotate(x,y);
+}
+function rotate(x,y){
  const amount=(me.focus?.00105:.0021)*prefs.sensitivity/100;
  me.yaw-=x*amount;me.pitch=clamp(me.pitch-y*amount,-1.48,1.48);
+}
+window.addEventListener(window.PointerEvent?'pointermove':'mousemove',e=>{
+ if(!me||open||feed!==null||(!locked&&!lookDrag)||!document.hasFocus())return;
+ if(e.pointerType&&e.pointerType!=='mouse')return;
+ const samples=e.getCoalescedEvents?.();
+ if(samples?.length){for(const sample of samples)look(sample)}
+ else look(e);
 });
 // Position is local. Consume elapsed time once, whether the next consumer
 // is a rendered frame or a simulation tick. Only the tick sends movement.
@@ -333,7 +353,7 @@ function moveLocal(ms){
  if(sprint){run=Math.max(0,run-dt);recover=now+(run<=0?5:2)}
  else if(now>=recover){run=run<=0?3:Math.min(3,run+dt)}
  if(len){
-  const amount=(a.dead?4:a.crouch?1.13:sprint?3.35:1.75)*dt/len;
+  const amount=(a.dead?4:a.crouch?1.13:sprint?sprintSpeed:1.75)*dt/len;
   const old={x:a.x,z:a.z};
   move(a,(x*Math.cos(a.yaw)+z*Math.sin(a.yaw))*amount,(z*Math.cos(a.yaw)-x*Math.sin(a.yaw))*amount,!!s.hunt&&inside(a)&&!a.dead,a.dead?null:s);
   if(!a.dead&&s.hunt&&!inside(old)&&inside(a))Object.assign(a,old);

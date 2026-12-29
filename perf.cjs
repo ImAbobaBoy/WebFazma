@@ -61,7 +61,7 @@ if(!args.some(s=>s.startsWith('site='))){process.env.PORT='18628';require('./ser
    if(!await page.evaluate(()=>!!document.pointerLockElement))throw Error('Missing pointer lock');
    const turn=async(deg,y=0)=>page.evaluate(([x,y])=>{
     const n=Math.ceil(Math.hypot(x,y)/80);
-    for(let i=0;i<n;i++)window.dispatchEvent(new MouseEvent('mousemove',{movementX:Math.round((i+1)*x/n)-Math.round(i*x/n),movementY:Math.round((i+1)*y/n)-Math.round(i*y/n)}));
+    for(let i=0;i<n;i++)window.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',movementX:Math.round((i+1)*x/n)-Math.round(i*x/n),movementY:Math.round((i+1)*y/n)-Math.round(i*y/n)}));
    },[Math.round(deg*8.311),Math.round(y*8.311)]);
    const walk=async (key,ms)=>{await page.keyboard.down(key);await page.waitForTimeout(ms);await page.keyboard.up(key)};
    await walk('w',540);
