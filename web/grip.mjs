@@ -3,7 +3,7 @@ import * as T from './vendor/three.js';
 // Only the portion of the operator's right glove inside the view frustum.
 // Sections follow the asymmetric flexed joints in the meter's local mm space.
 // Width, depth and the pressure creases vary independently along each digit.
-export function makeGrip(light,fibre){
+export function makeGrip(light,fibre,ir=false){
  const vertices=[],st=[],ids=[],ambient=[];
  const axis=new T.Vector3(),side=new T.Vector3(),upper=new T.Vector3();
  const ringSize=28,tau=2*Math.PI;
@@ -37,6 +37,37 @@ export function makeGrip(light,fibre){
    }
   }
  }
+ if(ir){
+  // The palm rises behind the pistol grip. The thumb curls round the
+  // left cheek while the index rests on the red trigger under the barrel.
+  pad([
+   [44,-77,28,32,28],[39,-50,21,32,27],[34,-32,12,30,24],
+   [30,-23,7,26,21],[29,-17,4,22,18],[27,-12,1,17,14],
+   [26,-9,-2,10,9],[26,-7,-3,.1,.1]
+  ],[1,0,0],84,29,false);
+  pad([
+   [44,-81,59,32,28],[32,-60,46,34,32],[22,-43,35,34,29],
+   [13,-34,29,31,23],[6,-26,26,25,19],[0,-21,24,20,17],
+   [-6,-17,23,16,15],[-12,-13,20,13,13],[-17,-9,16,11.4,11.3],
+   [-20,-5,11,10.7,10.3],[-22,-1.5,6,10.5,9.4],[-22,1,1,9.6,9.3],
+   [-21,3,-4,7.8,7.3],[-20,4,-7,4.8,4.8],[-19.7,4,-8.5,.1,.1]
+  ],[.04,1,.1],130,94,true);
+  pad([
+   [31,-22,14,22,18],[29,-14,2,18,15],[24,-9,-9,14,13],
+   [22,-4,-27,11,11],[16,-1,-37,10,10],[6,1,-41,10,10],
+   [-4,1,-40,9.6,9.4],[-11,1,-36,8.5,8],[-14,1,-31,6.3,6],
+   [-15,1,-28,.1,.1]
+  ],[0,1,0],81,49,false);
+  for(let i=0;i<3;i++){
+   const y=-18-i*19;
+   pad([
+    [35,y-11,13,17,14],[26,y-6,-4,14,12],[18,y-5,-19,12,11],
+    [5,y-3,-26,11,10.7],[-9,y-2,-26,10.5,10.2],[-19,y,-20,10.3,10],
+    [-23,y,-11,10,9.7],[-23,y,-3,9,9],[-22,y,3,7.5,7.5],
+    [-21,y,7,5.6,5.6],[-20,y,9,.1,.1]
+   ],[0,1,0],92,60,false);
+  }
+ }else{
  pad([
   [64,-85,8,26,22],[57,-65,11,26.8,22],[51,-51,14,24,21],[46,-41,18,18.3,18.6],
   [41,-32,23,14.7,14.5],[35,-26.4,28.6,12.7,12.3],[30,-22.3,31.8,11.3,11.05],
@@ -56,6 +87,7 @@ export function makeGrip(light,fibre){
    [-26.1+d,y+3.6,17.4,7.88,7.04],[-23.89+d,y+4.12,19.93,5.91,5.54],
    [-22.63+d,y+4.33,21.5,3.65,3.5],[-21.45+d,y+4.49,22.17,.08,.08]
   ],[0,1,-.05],87,50,false);
+ }
  }
  const geometry=new T.BufferGeometry();
  geometry.setIndex(ids);

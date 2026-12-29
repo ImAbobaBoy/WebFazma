@@ -22,13 +22,15 @@ const site=address||'http://127.0.0.1:18647';
    const {createGame,tick,act}=await import('/logic.mjs');
    const w=new World(document.querySelector('#view'));
    if(!await w.meters.ready)throw Error('Missing EMF-05');
+   if(!await w.ir.ready)throw Error('Missing IR-550');
    const gl=w.r.getContext();
-   window.inspectMeter=(scene,level)=>{
-    const g=createGame([{id:'self',name:'А'}],2,2),s=g.s,user=s.players.self,item=s.items[0];
+   window.inspectMeter=(scene,level,tool=0)=>{
+    const g=createGame([{id:'self',name:'А'}],2,2),s=g.s,user=s.players.self,item=s.items[tool];
     const t=4.2;
     s.t=t;
-    Object.assign(user,{x:.12,z:3.72,pitch:0,yaw:0,tool:0,slots:[0,-1,-1,-1]});
+    Object.assign(user,{x:.12,z:3.72,pitch:0,yaw:0,tool,slots:[tool,-1,-1,-1]});
     item.state='hand';item.on=level>0;
+    if(tool===2){item.temp=level;item.on=scene!=='off'}
     s.power=true;s.lights.fill(true);
     function mark(pos){
      s.marks=[{x:pos.x,z:pos.z-.09,surface:'cup',index:0,t:t-2,emf:level}];
@@ -56,6 +58,16 @@ const site=address||'http://127.0.0.1:18647';
     const feed=scene==='feed'?{x:-1,z:4.1,pitch:0,yaw:0,id:3}:null;
     w.height=user.crouch?.98:1.63;
     w.draw(s,user,'self',t,feed);
+    if(tool===2){
+     const kit=w.ir,m=kit.hand;
+     const project=(x,y,z)=>new T.Vector3(x,y,z).applyMatrix4(m.matrixWorld).project(kit.camera);
+     const glass=project(0,.0524,.0212),nose=project(0,.045,-.068);
+     const placed=w.objects.get('2:false'),peer=w.people.get('friend');
+     return {active:kit.active,left:nose.x<glass.x,
+      visible:Math.abs(glass.x)<.96&&Math.abs(glass.y)<.96,
+      level:m.material.uniforms.level.value,placed:!!placed?.visible,
+      peer:peer?.userData.ir?.visible,reading:placed?.children[0].material.uniforms.level.value};
+    }
     const kit=w.meters,m=kit.hand;
     function lightPixels(x,y){
      const n=7,buf=new Uint8Array(4*n*n);
@@ -92,6 +104,9 @@ const site=address||'http://127.0.0.1:18647';
     assert.deepEqual(result.lit.map(n=>n>1),[0,1,2,3,4].map(n=>n<i),JSON.stringify({width,height,i,result}));
    }
    console.log(width+'x'+height+' all six states visibly correct');
+   const ir=await p.evaluate(()=>inspectMeter('held',-12.4,2));
+   assert(ir.active&&ir.left&&ir.visible&&ir.level===-12.4,JSON.stringify(ir));
+   if(width===1440||width===390)await p.screenshot({path:path.join(__dirname,'ir-'+width+'.jpg'),quality:98});
   }
   await p.setViewportSize({width:1440,height:900});await p.waitForTimeout(100);
   for(const scene of ['black','off','interference','expired']){
@@ -104,6 +119,16 @@ const site=address||'http://127.0.0.1:18647';
    if(scene==='table')assert(r.placed&&r.reading===0,scene);
    if(['ground','floor'].includes(scene))assert(r.placed&&r.reading===5,scene+' '+JSON.stringify(r));
    if(scene==='peer')assert(r.peer);
+  }
+  for(const scene of ['off','interference','table','floor','peer','feed','focus','held']){
+   const r=await p.evaluate(scene=>inspectMeter(scene,18.3,2),scene);
+   if(scene==='off'||scene==='interference')assert(r.active&&r.level===-999,scene);
+   else if(scene==='held')assert(r.active&&r.level===18.3);
+   else assert(!r.active);
+   if(scene==='table')assert(r.placed&&r.reading===-999);
+   if(scene==='floor')assert(r.placed&&r.reading>0);
+   if(scene==='peer')assert(r.peer);
+   await p.screenshot({path:path.join(__dirname,'ir-'+scene+'.jpg'),quality:96});
   }
   assert.deepEqual(errors,[]);
   console.log('Interference, expiry, camera, hiding, table, floor and teammate OK');

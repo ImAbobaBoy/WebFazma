@@ -1,1 +1,4 @@
 *.blend1
+build/
+__pycache__/
+IR-550.glb

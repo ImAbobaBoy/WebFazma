@@ -7,7 +7,7 @@ import numpy as np
 from PIL import Image,ImageDraw
 
 ROOT=Path(__file__).parent.resolve()
-OUT=ROOT/'build'
+OUT=Path(sys.argv[2]) if len(sys.argv)>2 else ROOT/'build'
 N=int(sys.argv[1]) if len(sys.argv)>1 else 4096
 P=N/775
 rng=np.random.default_rng(50129)
@@ -124,7 +124,7 @@ def pad(p,valid,radius):
             g|=nxt
         valid|=g
 
-def generate():
+def generate(instrument=None):
     mask=raster()
     scratch=scratches()
     # Correlated fields across scales, from hand polishing to individual ABS pores.
@@ -148,14 +148,17 @@ def generate():
         field=cloud*.28+smear*.32+macro*.29
         # The inlaid keyboard is partly shadowed by the key boots and toggle hardware.
         top=z>22
-        f=(k==PANEL)|(k==ABS)
-        occlude=np.ones_like(x)
-        for cx in (-68,-34,0,34,68):
-            d=np.hypot(x-cx,y-(78.25+.00097*cx**2))
-            occlude*=.48+.52*smooth(11,19,d)
-        for d in (box(x,y,40.3,170,59.6,53,9),box(x,y,1,241,75,44,8),np.hypot(x+40.5,y-172.5)-18.9):
-            occlude*=.31+.69*smooth(-.2,6,d)
-        ao=ao*np.where(top&f,occlude,1).astype('f')
+        if instrument:
+            ao=instrument.occlusion(x,y,z,k,ao)
+        else:
+            f=(k==PANEL)|(k==ABS)
+            occlude=np.ones_like(x)
+            for cx in (-68,-34,0,34,68):
+                d=np.hypot(x-cx,y-(78.25+.00097*cx**2))
+                occlude*=.48+.52*smooth(11,19,d)
+            for d in (box(x,y,40.3,170,59.6,53,9),box(x,y,1,241,75,44,8),np.hypot(x+40.5,y-172.5)-18.9):
+                occlude*=.31+.69*smooth(-.2,6,d)
+            ao=ao*np.where(top&f,occlude,1).astype('f')
         # Edge contamination, then chips with broken, much lighter cores.
         handling=np.clip(.88+.21*macro+.08*smear+.1*cloud,.26,1.18)
         contact=wear**.82*exposure*handling
@@ -180,7 +183,10 @@ def generate():
         rub=np.clip(bare+abrasion*.11,0,1)[:,:,None]
         color=color*(1-rub)+rub*np.array([177,159,144],np.float32)
         # Slightly worn legends leave the original elastomer visible in pinholes.
-        mark=(k==RUBY)*(1-smooth(-.24,.24,on_mark(x,y)))*(1-.48*salt-.44*pock)
+        if instrument:
+            mark=instrument.printing(x,y,z,k,color,salt,pock)
+        else:
+            mark=(k==RUBY)*(1-smooth(-.24,.24,on_mark(x,y)))*(1-.48*salt-.44*pock)
         color=color*(1-mark[:,:,None])+mark[:,:,None]*np.array([233,224,205],np.float32)
         rough=rough+(.066*field+.032*chip+.038*pores+.024*grit)*grain
         rough=rough+.09*salt+.1*pock-.137*abrasion-.065*polish+.086*cut+.08*dust
@@ -208,7 +214,7 @@ def generate():
     for j,name in enumerate(['albedo','orm','normal']):
         a=Image.fromarray(result[:,:,3*j:3*j+3])
         a.save(OUT/(name+'.png'),compress_level=3)
-        w=min(N,1536 if j==0 else 1024)
+        w=min(N,(2048 if instrument else 1536) if j==0 else 1024)
         a.resize((w,w),Image.Resampling.LANCZOS).save(OUT/(name+'.jpg'),quality=[91,85,87][j],subsampling=0,optimize=True)
     print('Wrote maps to',OUT,flush=True)
 if __name__=='__main__':generate()

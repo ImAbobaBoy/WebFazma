@@ -115,9 +115,10 @@ const fragmentShader=`
   vec3 c=(A*ambient*(1.-metal*.92)+F*refl)*illumination*ao;
   #ifdef IR
   if(part>.5&&part<1.5&&level>-900.){
-   vec2 st=(localPos.xy-vec2(0.,.051))/.0318+.5;
+   vec2 st=(localPos.xy-vec2(0.,.0524))/.0316+.5;
    vec3 panel=texture2D(lcd,st).rgb;
-   c=panel*(.73+.21*nv)+F*refl*.22;
+   float margin=max(abs(st.x-.5),abs(st.y-.5));
+   c=panel*(.64+.24*nv)*(1.-.33*smoothstep(.405,.50,margin))+F*refl*.22;
   }
   #else
   if(level>.5){
@@ -183,7 +184,7 @@ export function meterMesh(asset,detail=0){
   illumination:{value:1},night:{value:0},swing:{value:0},
   level:{value:0},press:{value:0}
  }});
- if(asset.ir){m.defines={IR:1};screen(m);detail=0}
+ if(asset.ir){m.defines={IR:1};screen(m)}
  const meter=new T.Mesh(asset.geometry[detail],m);
  meter.name=asset.ir?'IR-550':'EMF-05';
  return meter;
@@ -204,8 +205,9 @@ function standHeight(geometry){
 }
 // A soft footprint follows the shoulder and the taper. It stays on the
 // receiving surface and is disabled in flight.
-function softContact(){
- const mesh=new T.Mesh(new T.PlaneGeometry(.325,.555),new T.ShaderMaterial({
+function softContact(ir){
+ const mesh=new T.Mesh(ir?new T.PlaneGeometry(.54,.42):new T.PlaneGeometry(.325,.555),new T.ShaderMaterial({
+  defines:ir?{IR:1}:{},
   depthWrite:false,transparent:true,
   vertexShader:`
    varying vec2 at;
@@ -214,10 +216,20 @@ function softContact(){
    }`,
   fragmentShader:`
    varying vec2 at;
+   float rounded(vec2 p, vec2 extent){
+    vec2 d=abs(p)-extent+.026;
+    return length(max(d,0.))+min(max(d.x,d.y),0.)-.026;
+   }
    void main(){
+    #ifdef IR
+    vec2 p=mat2(.9928,.1197,-.1197,.9928)*at;
+    float d=min(rounded(p-vec2(-.109,.007),vec2(.068,.108)),
+                rounded(p-vec2(.064,-.048),vec2(.114,.042)));
+    #else
     float width=.043+.014*smoothstep(-.19,0.,at.y)+.025*smoothstep(-.019,.063,at.y);
     vec2 delta=abs(at+vec2(.004,.004))-vec2(width,.191)+.017;
     float d=length(max(delta,0.))+min(max(delta.x,delta.y),0.)-.017;
+    #endif
     float tight=1.-smoothstep(-.012,.013,d);
     float spread=1.-smoothstep(-.014,.067,d);
     gl_FragColor=vec4(0.,0.,0.,.42*tight+.44*spread);
@@ -229,7 +241,7 @@ function softContact(){
 async function loadAsset(ir){
  const address=new URL(ir?'./assets/ir-550.glb':'./assets/emf-05.glb',import.meta.url);
  const res=await fetch(address);
- if(!res.ok)throw Error('EMF-05 '+res.status);
+ if(!res.ok)throw Error(address.pathname+' '+res.status);
  return decodeMeter(await res.arrayBuffer());
 }
 export class MeterKit{
@@ -239,16 +251,12 @@ export class MeterKit{
   this.camera=new T.PerspectiveCamera(33,1,.04,1.4);
   this.ready=loadAsset(ir).catch(()=>loadAsset(ir)).then(asset=>{
    asset.ir=ir;this.asset=asset;this.hand=meterMesh(asset);
-   this.hand.add(makeGrip(this.hand.material.uniforms.illumination,asset.maps[2]));
-   if(ir){
-    this.hand.children[0].scale.set(.82,1,.75);
-    this.hand.children[0].position.set(0,-.006,.002);
-   }
+   this.hand.add(makeGrip(this.hand.material.uniforms.illumination,asset.maps[2],ir));
    this.scene.add(this.hand);
-   this.height=standHeight(asset.geometry[0]);
-   this.contact=softContact();
+   this.height=ir?.0474:standHeight(asset.geometry[0]);
+   this.contact=softContact(ir);
    return true;
-  }).catch(err=>{console.warn('EMF-05',err);return false});
+  }).catch(err=>{console.warn(ir?'IR-550':'EMF-05',err);return false});
  }
  prop(){
   const m=meterMesh(this.asset,1);
@@ -259,13 +267,6 @@ export class MeterKit{
  }
  rest(group,item,fail,distance,zoom){
   const m=group.children[0];
-  if(this.ir){
-   m.scale.setScalar(2.42);
-   m.rotation.set(0,-.12,Math.PI/2,'YXZ');
-   m.position.set(0,.054,.04);
-   m.material.userData.display(item.on&&!fail?item.temp:-999);
-   return;
-  }
   if(!group.children[1])group.add(this.contact.clone());
   const shadow=group.children[1];
   shadow.visible=!item.flight;
@@ -273,6 +274,14 @@ export class MeterKit{
   shadow.position.y=ground+.0006;
   const close=distance<(zoom?2.36:1.28);
   m.geometry=this.asset.geometry[close?0:1];
+  if(this.ir){
+   // The narrower grip and the shoulder both touch the table at this roll.
+   m.scale.setScalar(2.42);
+   m.rotation.set(0,-.12,Math.PI/2-.0625,'YXZ');
+   m.position.set(0,this.height+ground,.04);
+   m.material.userData.display(item.on&&!fail?item.temp:-999);
+   return;
+  }
   m.rotation.x=pose;
   m.position.y=this.height+ground;
   m.scale.setScalar(worldScale);
@@ -320,9 +329,12 @@ export class MeterKit{
   m.rotation.set(-.255+this.lean+walk*.013,.306+this.sway+.017*beat,.122+this.sway*.27+.009*beat+this.bob*.021*Math.sin(now*5.5),'ZXY');
   m.position.set(this.sway*.026+.00081*beat,this.lean*.027+walk*.0016+.00088*beat,-.42/amp);
   if(this.ir){
-   m.rotation.y=-.39+this.sway;
-   m.rotation.x=-.11+this.lean;
-   m.position.z+=.043;
+   m.rotation.y=.454+this.sway*.75;
+   m.rotation.x=.114+this.lean+walk*.009;
+   m.rotation.z-=.054;
+   m.position.x+=.005;
+   m.position.y+=.006;
+   m.position.z+=.038;
    m.material.userData.display(level);
   }
   u.swing.value=.14*Math.sin(p.yaw)+this.sway;
