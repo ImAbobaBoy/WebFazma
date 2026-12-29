@@ -55,22 +55,32 @@ if(!args.some(s=>s.startsWith('site='))){process.env.PORT='18628';require('./ser
     console.log(JSON.stringify(row));rows.push(row);
     fs.writeFileSync(path.join(__dirname,'perf-'+name+'.json'),JSON.stringify({name,env,width,height,duration,warmup,rows},null,2));
    }
-   await page.click('#solo');await page.click('[data-do=back]');
+   await page.click('#solo');
    await page.waitForTimeout(warmup);
    await observe('yard');
-   await page.keyboard.down('w');await observe('walking',2500);await page.keyboard.up('w');
+   if(!await page.evaluate(()=>!!document.pointerLockElement))throw Error('Missing pointer lock');
+   const turn=async(deg,y=0)=>page.evaluate(([x,y])=>{
+    const n=Math.ceil(Math.hypot(x,y)/80);
+    for(let i=0;i<n;i++)window.dispatchEvent(new MouseEvent('mousemove',{movementX:Math.round((i+1)*x/n)-Math.round(i*x/n),movementY:Math.round((i+1)*y/n)-Math.round(i*y/n)}));
+   },[Math.round(deg*8.311),Math.round(y*8.311)]);
+   const walk=async (key,ms)=>{await page.keyboard.down(key);await page.waitForTimeout(ms);await page.keyboard.up(key)};
+   await walk('w',540);
+   await turn(-42,2);await page.keyboard.press('e');await turn(42,-17.35);
+   await walk('d',2100);
+   await page.keyboard.down('w');await observe('walking',3340);await page.keyboard.up('w');
    await page.waitForTimeout(300);
    await observe('inside');
-   if(!await page.evaluate(()=>!!document.pointerLockElement))throw Error('Missing pointer lock');
-   const turn=async(deg,y=0)=>page.evaluate(([x,y])=>window.dispatchEvent(new MouseEvent('mousemove',{movementX:x,movementY:y})),[Math.round(deg*8.311),Math.round(y*8.311)]);
    await turn(-90,5);await page.keyboard.press('e');await turn(215,6);await page.keyboard.press('e');await turn(-125,-11);
    await page.waitForTimeout(350);
    await observe('switch');
    await page.screenshot({path:path.join(__dirname,'perf-'+name+'-switch.jpg'),quality:92});
-   await page.keyboard.press('3');await page.dispatchEvent('#view','mousedown',{button:2});
+   await page.keyboard.press('1');await page.dispatchEvent('#view','mousedown',{button:2});
    await page.keyboard.down('w');await observe('thermometer',6460);await page.keyboard.up('w');
    await turn(90);
    await observe('gallery');
+   await page.screenshot({path:path.join(__dirname,'perf-'+name+'-gallery.jpg'),quality:92});
+   await page.keyboard.press('j');
+   if(!await page.isVisible('[data-do=return]'))throw Error('Journal unavailable');
    if(error)throw Error('Gameplay error');
    return;
   }
@@ -92,10 +102,10 @@ if(!args.some(s=>s.startsWith('site='))){process.env.PORT='18628';require('./ser
    };
    window.fixture={w,gl,createGame};
    window.run=async function run({scene,duration,warmup,still}){
-    const game=createGame((['team','gear','hunt'].includes(scene)?['a','b','c','d']:['a']).map(id=>({name:id,id})),0,0,0),s=game.s,p=s.players.a;
+    const game=createGame((['team','gear','hunt'].includes(scene)?['a','b','c','d']:['a']).map(id=>({name:id,id})),0,0),s=game.s,p=s.players.a;
     const [x,z,tx,tz,pitch,lit]=scenes[scene];
     Object.assign(p,{x,z,pitch,lamp:true,walk:!still,tool:0});
-    s.items[0].on=true;s.power=lit;s.lights.fill(lit);
+    p.slots[0]=0;s.items[0].state='hand';s.items[0].on=true;s.power=lit;s.lights.fill(lit);
     if(scene==='open')s.doors.forEach(d=>d.at=1);
     if(scene==='gear'){
      for(let i=0;i<11;i++)Object.assign(s.items[i],{x:((i%6)-(i<6?2.5:2))*.78,z:i<6?-8.07:-7.05,y:0,yaw:0,setup:true,state:'floor',on:true,level:3,written:true});
@@ -141,12 +151,12 @@ if(!args.some(s=>s.startsWith('site='))){process.env.PORT='18628';require('./ser
    const results=await page.evaluate(async()=>{
     const {w,gl,createGame}=window.fixture;
     const {doors,arches,rooms,clear}=await import('/logic.mjs');
-    const {s}=createGame([{id:'a',name:'A'}],1,2,0),p=s.players.a;
+    const {s}=createGame([{id:'a',name:'A'}],1,2),p=s.players.a;
     s.power=true;s.lights.fill(true);
     const test=w.visibility.bind(w);
     const forced=()=>{
      for(const m of w.batches)m.base.visible=m.pre.visible=true;
-     for(const m of [...w.cupModels,...w.cabinets.flat(),...w.keys,...w.bulbs,...w.papers,w.rain])m.visible=true;
+     for(const m of [...w.cupModels,...w.cabinets.flat(),...w.keys,...w.bulbs,...w.papers,w.rain,w.bench.root])m.visible=true;
     };
     const width=gl.drawingBufferWidth,height=gl.drawingBufferHeight;
     const a=new Uint8Array(width*height*4),b=new Uint8Array(a.length);
@@ -172,7 +182,7 @@ if(!args.some(s=>s.startsWith('site='))){process.env.PORT='18628';require('./ser
       const causes=[];
       if(bad.length<8){
        const extras=[...w.batches.map(({base,pre},i)=>['chunk '+i,()=>{base.visible=pre.visible=true}]),
-        ['rain',()=>w.rain.visible=true],['props',()=>{for(const m of [...w.cupModels,...w.cabinets.flat(),...w.keys,...w.bulbs,...w.papers])m.visible=true}]];
+        ['rain',()=>w.rain.visible=true],['props',()=>{for(const m of [...w.cupModels,...w.cabinets.flat(),...w.keys,...w.bulbs,...w.papers,w.bench.root])m.visible=true}]];
        for(const [label,extra] of extras){
         capture(()=>{test();extra()},b,camera);
         if(!a.some((n,i)=>Math.abs(n-b[i])>1))causes.push(label);

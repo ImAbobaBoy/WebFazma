@@ -1,42 +1,53 @@
 import assert from 'node:assert/strict';
 import {Link} from './web/link.mjs';
-import {interference,grace,kinds,possible,spawns,doors,lockers,createGame,tick,act,clear,move,inside,room,reading,finish,hand,aim,sees,acoustic,lockerOf,ready} from './web/logic.mjs';
+import {MotionLog} from './web/motion.mjs';
+import {Controls,actions} from './web/controls.mjs';
+import {cabinetAt,disconnect,input,interference,grace,kinds,possible,spawns,doors,lockers,createGame,tick,act,clear,move,inside,room,reading,finish,hand,aim,sees,acoustic,lockerOf,ready} from './web/logic.mjs';
 let seed=622419;
 Math.random=()=>((seed=seed*16807%2147483647)/2147483647);
 const list=[{id:'a',name:'Первый'}];
-const action=(g,a,v,slot=0)=>act(g,'a',{a,v,slot});
+const action=(g,a,v)=>act(g,'a',{a,v});
 function advance(g,t){for(let i=0;i<Math.round(t*20);i++)tick(g,.05)}
 function face(p,q,y=1.5){
  p.yaw=Math.atan2(p.x-q.x,p.z-q.z);
  p.pitch=Math.atan2(y-1.63,Math.hypot(p.x-q.x,p.z-q.z));
 }
-const triples=kinds.flatMap(k=>k.sets);
-assert.equal(new Set(triples.map(e=>e.join())).size,10);
-assert.equal(new Set(triples.flat()).size,7);
-const pairs=new Set();
-for(const e of triples){
- const marks=Array(7).fill(0);
- for(const i of e)marks[i]=1;
- assert.equal(kinds.filter(k=>possible(k,marks)).length,1);
- for(const i of e){
-  marks[i]=0;pairs.add(marks.join());
-  assert.equal(kinds.filter(k=>possible(k,marks)).length,2);
-  marks[i]=1;
+function take(g,...tools){
+ const s=g.s,p=s.players.a;
+ for(const i of tools){
+  const o=s.items[i];assert.equal(o.state,'table');
+  Object.assign(p,{x:o.x,z:s.table.z+s.table.d/2+.63});
+  face(p,o,o.y+.09);
+  assert.equal(aim(s,p)?.i,o.id);
+  action(g,'interact');
+  assert.equal(hand(s,p),o);
  }
 }
-assert.equal(pairs.size,15);
+const triples=kinds.map(k=>k.e);
+assert.equal(new Set(triples.map(e=>e.join())).size,5);
+for(let i=0;i<7;i++)assert(triples.filter(e=>e.includes(i)).length>=2,'single clue identifies ghost '+i);
+for(const e of triples){
+ const marks=Array(7).fill(0);
+ assert.equal(new Set(e).size,3);
+ for(const i of e)marks[i]=1;
+ assert.equal(kinds.filter(k=>possible(k,marks)).length,1);
+ marks[e[0]]=2;
+ assert(!kinds.some(k=>k.e===e&&possible(k,marks)));
+}
 const skins=kinds.map(()=>new Set());
-for(let i=0;i<250;i++){const g=createGame(list);skins[g.type].add(g.s.look)}
+for(let i=0;i<250;i++){
+ const g=createGame(list);skins[g.type].add(g.s.look);assert.deepEqual(g.e,kinds[g.type].e);
+}
 for(const v of skins)assert.equal(v.size,3);
-console.log('10 distinct triples, all 15 viable pairs ambiguous, independent looks');
-for(let type=0;type<5;type++)for(let home=0;home<spawns.length;home++)for(let set=0;set<2;set++){
- const g=createGame(list,type,home,set),s=g.s,p=s.players.a,got=new Set();
+console.log('5 fixed triples, 7 clues, independent looks');
+for(let type=0;type<5;type++)for(let home=0;home<spawns.length;home++){
+ const g=createGame(list,type,home),s=g.s,p=s.players.a,got=new Set();
  // Isolate evidence production from deaths, relocation and random interruptions.
  g.blocked=500;
- [5,6,4].forEach((gear,n)=>action(g,'equip',gear,n));
+ take(g,5,6,4);
  Object.assign(p,spawns[home]);tick(g,.05);g.swap=500;
  for(let n=0;n<3;n++){
-  action(g,'slot',n);p.pitch=-1;p.yaw=n?1:-1;action(g,'use');advance(g,.5);
+  action(g,'slot',n);p.pitch=-1;p.yaw=n?1:-1;action(g,n===2?'use':'place');advance(g,.5);
  }
  assert.equal(s.items.filter(o=>o.state==='floor').length,2);
  if(p.answer)got.add(4);
@@ -53,13 +64,13 @@ for(let type=0;type<5;type++)for(let home=0;home<spawns.length;home++)for(let se
   assert(clear(g.g.x,g.g.z,true,.17),'ghost crossed wall');
  }
  if(g.e.includes(3))assert(orbIntervals>1);
- assert.deepEqual([...got].sort(),g.e,'evidence '+type+' '+home+' '+set);
+ assert.deepEqual([...got].sort(),g.e,'evidence '+type+' '+home);
 }
-console.log('80 room and evidence combinations');
+console.log('40 room and evidence combinations');
 {
  const g=createGame(list,0,2),s=g.s,p=s.players.a;
  assert(!ready(s));assert.equal(finish(g),false);
- move(p,0,-6.3,false,s);tick(g,.05);assert(inside(p));assert(!ready(s));
+ move(p,-p.x,0,false,s);move(p,0,2.2-p.z,false,s);tick(g,.05);assert(inside(p));assert(!ready(s));
  face(p,doors[1]);assert.equal(aim(s,p)?.what,'door');
  const far={x:2,z:2.2};
  assert(!sees(p,far,false,s));const muffled=acoustic(s,p,far);
@@ -72,7 +83,7 @@ console.log('80 room and evidence combinations');
 }
 {
  const g=createGame(list,0,2),s=g.s,p=s.players.a;
- Object.assign(p,{x:-2.7,z:.39});s.marks.push({x:-2.7,z:-.4,t:0,surface:'cup',emf:5});
+ take(g,0);Object.assign(p,{x:-2.7,z:.39});s.marks.push({x:-2.7,z:-.4,t:0,surface:'cup',emf:5});
  assert(!hand(s,p).on);action(g,'toggle');
  assert.equal(reading(s,p).emf,1);
  p.z=-1.25;assert.equal(reading(s,p).emf,5);
@@ -81,22 +92,22 @@ console.log('80 room and evidence combinations');
 }
 {
  const g=createGame(list,0,3),s=g.s,p=s.players.a;
- action(g,'equip',5);Object.assign(p,spawns[0]);
- action(g,'use');advance(g,.5);const book=s.items[5];
+ take(g,5);Object.assign(p,spawns[0]);
+ action(g,'place');advance(g,.5);const book=s.items[5];
  assert.equal(book.state,'floor');const original={...book};
  Object.assign(p,spawns[1]);action(g,'use');action(g,'interact');assert.deepEqual(book,original);
  Object.assign(p,spawns[0]);face(p,book,.09);action(g,'interact');assert.equal(hand(s,p),book);
- action(g,'use');assert.equal(book.state,'floor');
+ action(g,'place');assert.equal(book.state,'floor');
 }
 {
  const g=createGame(list,0,0),s=g.s,p=s.players.a;
- action(g,'equip',7);action(g,'equip',8,1);action(g,'equip',10,2);action(g,'slot',0);
- Object.assign(p,spawns[0],{san:0});action(g,'use');const cross=s.items[7];
+ take(g,7,8,10);action(g,'slot',0);
+ Object.assign(p,spawns[0],{san:0});action(g,'place');const cross=s.items[7];
  tick(g,.05);g.linger=200;
  for(let n=0;n<1400&&cross.charges===2;n++)tick(g,.05);
  assert.equal(cross.charges,1);assert(!s.hunt);
  face(p,cross,.1);action(g,'interact');assert.equal(hand(s,p),cross);
- assert.equal(cross.charges,1);action(g,'use');assert.equal(cross.charges,1);
+ assert.equal(cross.charges,1);action(g,'place');assert.equal(cross.charges,1);
  advance(g,.5);action(g,'slot',1);action(g,'use');tick(g,.05);assert(g.blocked>s.t+89);
  advance(g,.5);action(g,'slot',2);p.san=20;action(g,'use');assert.equal(p.san,50);
 }
@@ -106,19 +117,46 @@ console.log('departure, door collision, sound, EMF, pickup, charges and consumab
  Object.assign(p,{x:0,z:4.96});move(p,0,-.04,true,g.s);assert(p.z<4.81);
  move(p,0,.8,true,g.s);assert(inside(p));move(p,0,-1,true,g.s);assert(p.z<3.82);
 }
-for(const powered of [false,true]){
+for(const [i,l] of lockers.entries()){
+ const g=createGame(list,0,1),s=g.s,p=s.players.a;
+ Object.assign(p,{x:l.x,z:l.z+1.52,lamp:false});face(p,l);
+ assert(clear(p.x,p.z,false,.21,s),'blocked approach '+i);
+ assert.equal(aim(s,p)?.what,'locker','no target on cabinet '+i);
+ move(p,0,-1.52,false,s);assert(p.z>l.z+l.d/2,'closed doors must block entry');
+ p.z=l.z+1.52;
+ action(g,'interact');advance(g,.6);assert.equal(s.cabinets[i].at,1);
+ assert(!clear(l.x+l.w*.46,l.z+.72,false,.21,s));
+ const outside=p.z;
+ action(g,'interact');advance(g,.6);
+ assert.equal(s.cabinets[i].at,0);assert.equal(p.z,outside);
+ action(g,'interact');advance(g,.6);move(p,0,-1.52,false,s);
+ assert.equal(cabinetAt(p),i);assert.equal(lockerOf(s,p),-1);
+ const pos=[p.x,p.z,p.yaw,p.pitch];
+ action(g,'interact');advance(g,.6);
+ assert.equal(lockerOf(s,p),i);
+ assert.deepEqual([p.x,p.z,p.yaw,p.pitch],pos);
+ assert(!sees({x:l.x,z:outside},p,false,s));
+ move(p,0,1.52,false,s);assert.equal(lockerOf(s,p),i);
+ action(g,'interact');advance(g,.6);
+ move(p,0,1.2,false,s);assert.equal(cabinetAt(p),-1,'cannot leave cabinet '+i);
+}
+for(const cause of ['quiet','powered','seen']){
  const g=createGame(list,0,0),s=g.s,p=s.players.a,l=lockers[0];
- Object.assign(p,{x:l.x,z:l.z+1.6,lamp:false});face(p,l);
- if(powered)action(g,'toggle');
- action(g,'interact');advance(g,.6);assert(s.cabinets[0].open);
- assert(!clear(l.x+.54,l.z+.72,false,.21,s));
- action(g,'interact');assert.equal(lockerOf(s,p),0);
+ take(g,0);Object.assign(p,{x:l.x,z:l.z+1.6,lamp:false});face(p,l);
+ if(cause==='powered')action(g,'toggle');
+ action(g,'interact');advance(g,.6);
+ move(p,0,-1.6,false,s);action(g,'interact');advance(g,.6);
+ assert.equal(lockerOf(s,p),0);
  g.g={x:l.x,z:l.z+1.23,yaw:Math.PI};
+ if(cause==='seen')g.last={x:l.x,z:l.z,who:'a',until:s.t+4};
  s.hunt={start:s.t-3,end:s.t+33};tick(g,.05);
- assert.equal(lockerOf(s,p),powered?-1:0);
- if(!powered){
+ assert.equal(s.cabinets[0].open,cause!=='quiet');
+ if(cause==='quiet'){
   advance(g,33);assert(!s.hunt&&!p.dead);assert(s.events.some(e=>e.k==='unlatch'));
-  action(g,'interact');assert.equal(lockerOf(s,p),-1);
+  action(g,'interact');advance(g,.6);assert.equal(lockerOf(s,p),-1);
+ }else{
+  advance(g,.45);assert(!p.dead);
+  advance(g,1.35);assert(p.dead,'escaped despite '+cause);
  }
 }
 {
@@ -129,7 +167,7 @@ for(const powered of [false,true]){
 }
 {
  const g=createGame(list,4,0),s=g.s,p=s.players.a;
- Object.assign(p,spawns[0],{san:0});action(g,'toggle');
+ take(g,0);Object.assign(p,spawns[0],{san:0});action(g,'toggle');
  tick(g,.05);g.linger=g.pulse=g.action=200;
  for(let n=0;n<800&&!s.hunt;n++)tick(g,.05);
  assert(s.hunt);assert(interference(s,p));assert(!interference(s,{x:0,z:8.5}));
@@ -181,13 +219,13 @@ console.log('locker, line of sight, grace period, audible targets reached',hits,
 }
 {
  const g=createGame(list,2,7),s=g.s,p=s.players.a;
- action(g,'equip',5);
+ take(g,5);
  Object.assign(p,spawns[0]);p.pitch=-.96;
- action(g,'drop');const book=s.items[5];assert(book.setup);
- Object.assign(p,{x:0,z:7});action(g,'equip',4);assert(!p.slots.includes(-1));
+ action(g,'drop');advance(g,.55);const book=s.items[5];assert(!book.setup);
+ take(g,0,1,2,4);assert(!p.slots.includes(-1));
  Object.assign(p,spawns[0]);face(p,book,.078);
  action(g,'interact');assert.equal(hand(s,p),book);assert.equal(s.items[4].state,'floor');
- assert.equal(new Set(p.slots).size,3);
+ assert.equal(new Set(p.slots).size,4);
 }
 {
  const previous={WebSocket:globalThis.WebSocket,location:globalThis.location};
@@ -212,3 +250,80 @@ console.log('locker, line of sight, grace period, audible targets reached',hits,
  Object.assign(globalThis,previous);
  console.log('Lobby retry is bounded, ignores stale connections and never recreates a live room');
 }
+
+// Attach all four kits, one per player. Each row is reachable from a real edge of
+// the common bench and no two people can own the same physical object.
+for(let count=1;count<=4;count++){
+ const g=createGame(Array.from({length:count},(_,i)=>({id:String(i),name:'guest'})));
+ const {s}=g,p=s.players[0];
+ for(const q of Object.values(s.players)){
+  assert(clear(q.x,q.z,false,.21,s));assert.deepEqual(q.slots,[-1,-1,-1,-1]);
+ }
+ assert.equal(s.items.length,11*count);
+ for(const o of s.items){
+  const front=o.z>=s.table.z-.04;
+  Object.assign(p,{x:o.x,z:s.table.z+(front?1:-1)*(s.table.d/2+.39)});
+  assert(clear(p.x,p.z,false,.21,s));
+  face(p,o,o.y+.09);
+  assert.equal(aim(s,p)?.i,o.id,'unreachable table item '+o.id+' for '+count+' players');
+ }
+ assert(!clear(s.table.x,s.table.z,false,.21,s));
+}
+{
+ const g=createGame(list,2,0),{s}=g,p=s.players.a;
+ take(g,2,0,1,7);assert.equal(p.slot,3);
+ action(g,'slot',0);action(g,'toggle');
+ const sensor=hand(s,p);sensor.temp=3.45;
+ Object.assign(p,spawns[1],{yaw:0,pitch:-.88});action(g,'drop');
+ assert.equal(sensor.temp,3.45);assert(sensor.flight);advance(g,.55);assert(!sensor.flight);
+ const old=sensor.temp;face(p,sensor,.1);action(g,'interact');
+ assert.equal(hand(s,p),sensor);assert.equal(reading(s,p).temp,old);
+ action(g,'slot',3);action(g,'drop');assert(!s.items[7].setup,'unused crucifix deployed by throw');
+ disconnect(g,'a');assert(!s.players.a);
+ assert(!s.items.some(o=>o.state==='hand'));
+}
+{
+ // Over 300 ms of outstanding sprint moves. Old snapshots and reordered
+ // movement packets must not pull the camera back or rotate it.
+ const g=createGame(list),s=g.s,p=s.players.a;
+ Object.assign(p,{x:0,z:10,yaw:0,pitch:0});
+ const me={...p},history=new MotionLog(),states=[];
+ for(let n=0;n<60;n++){
+  move(me,0,-.1675,false,s);
+  const packet={...me,seq:history.record(me)};
+  input(g,'a',packet);
+  input(g,'a',{...packet,seq:packet.seq-1,x:.7,yaw:2});
+  states.push({...p});
+  const old=states.at(-9);
+  if(!old)continue;
+  const before=[me.x,me.z,me.yaw];
+  history.receive(s,me,old,false);
+  history.correct(s,me,.05);
+  assert.deepEqual([me.x,me.z,me.yaw],before);
+ }
+ assert(Math.abs(me.z-p.z)<1e-8);assert.equal(p.yaw,0);
+ assert.equal(p.x,0);
+ const barrier={...me,x:0,z:4.81,ack:61};
+ s.hunt={start:1};me.z=5.1;history.receive(s,me,barrier,false);assert.equal(me.z,4.81);
+}
+{
+ const saved=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+ const db=new Map();
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{setItem:(k,v)=>db.set(k,v),getItem:k=>db.get(k)}});
+ const prefs=new Controls(),initial={...prefs.keys};
+ for(const [id,,code] of actions){
+  assert.equal(prefs.action(code),id);
+  const other=id==='place'?'drop':'place';
+  assert.equal(prefs.bind(other,code).other,id);
+ }
+ assert.deepEqual(prefs.keys,initial);
+ assert(prefs.bind('talk','WheelUp').error);
+ assert(prefs.bind('place','Escape').error);
+ prefs.bind('drop','KeyZ');prefs.bind('place','KeyG');prefs.bind('lamp','KeyF');
+ assert.deepEqual(new Controls().keys,prefs.keys);
+ const bad={...prefs.keys,forward:'KeyS'};
+ db.set('zaton.controls.v1',JSON.stringify({keys:bad}));
+ assert.deepEqual(new Controls().keys,initial);
+ if(saved)Object.defineProperty(globalThis,'localStorage',saved);else delete globalThis.localStorage;
+}
+console.log('Table reach, thermal inertia, physical drops, motion history and input assignments OK');

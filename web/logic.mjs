@@ -1,59 +1,61 @@
-import {rooms,inside,room,homes,spawns,doors,switches,wall,furniture,lockers,windows,leaf,props,panel,tall,grace,pursuit} from './station.mjs';
+import {rooms,inside,room,homes,spawns,doors,switches,wall,furniture,lockers,windows,leaf,props,panel,tall,grace,pursuit,worktable,berth} from './station.mjs';
 export * from './station.mjs';
 export const clues=['ЭМП-5','След УФ','Мороз','Огонёк','Голос','Письмо','Силуэт'];
 export const kinds=[
- {name:'Банши',sets:[[0,3,5],[2,3,6]],note:'Предпочитает одну жертву. Тянется к её голосу, подпевает и разгоняется на свету.'},
- {name:'Мираж',sets:[[0,3,4],[1,3,5]],note:'Чаще действует в пустой комнате. Не начинает охоту при свидетеле рядом. Порог 40%.'},
- {name:'Полтергейст',sets:[[1,3,6],[2,3,4]],note:'Трогает посуду. Может сбросить со стола сразу несколько вещей.'},
- {name:'Ревенант',sets:[[0,2,4],[1,2,5]],note:'Далеко уходит из комнаты. Медленно ищет и резко ускоряется, когда видит цель.'},
- {name:'Демон',sets:[[0,2,5],[1,2,6]],note:'Может напасть уже при 70% рассудка. Выключает свет и быстрее оправляется от дыма.'}
+ {name:'Банши',e:[3,4,6]},
+ {name:'Мираж',e:[1,3,6]},
+ {name:'Полтергейст',e:[0,1,5]},
+ {name:'Ревенант',e:[0,2,4]},
+ {name:'Демон',e:[0,2,5]}
 ];
-export const possible=(k,marks)=>k.sets.some(set=>marks.every((v,i)=>!v||set.includes(i)===(v===1)));
+export const possible=(k,marks)=>marks.every((v,i)=>!v||k.e.includes(i)===(v===1));
 export const gear=['Измеритель ЭМП','УФ-фонарь','Термометр','Видеокамера','Радиоприёмник','Блокнот','Проектор','Распятие','Благовоние','Соль','Тоник'];
-export const instructions=[
- 'Включи правой кнопкой и поднеси к задетой вещи. Пять ламп — улика.',
- 'Включи правой кнопкой. Ищи светящийся отпечаток на стекле и дверях.',
- 'Включи правой кнопкой. Дай датчику остыть. Ниже +1 °C — мороз.',
- 'ПКМ включает ночное видение. Ищи движущийся огонёк. ЛКМ ставит камеру по направлению взгляда.',
- 'В тёмной комнате нажми ЛКМ рядом со свежим звуком. Нужен голос среди помех.',
- 'Положи у места активности на ЛКМ или G. После скрежета зажми Q и рассмотри страницы.',
- 'Поставь на пути сущности. Ищи движущийся силуэт в сетке.',
- 'Положи на пол. Два заряда. Блокирует начало охоты в пределах трёх метров.',
- 'ЛКМ зажигает пучок. Дым рядом с призраком даёт пять секунд на отрыв.',
- 'Рассыпь на проходе. Следы укажут маршрут, но не тип.',
- 'ЛКМ восстанавливает 30 пунктов рассудка. Одно применение.'
-];
+export const slotsCount=4;
+export const protection=3;
 export const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export const norm=(x,y)=>Math.atan2(Math.sin(x-y),Math.cos(x-y));
 export const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
+// The navigation grid keeps the ghost outside a cabinet. People and sight rays
+// collide with the three panels and the two moving leaves, never a solid volume.
 const blocks=[...wall,...furniture];
+const shell=[...wall,...furniture.filter(v=>v[4]!=='locker')];
+for(const {x,z,w,d} of lockers){
+ shell.push([x,z-d/2,w,.045,'locker']);
+ for(const side of [-1,1])shell.push([x+side*w*.49,z,.042,d,'locker']);
+}
+const overTable=(b,x,z,r=0)=>Math.abs(x-b.x)<b.w/2+r&&Math.abs(z-b.z)<b.d/2+r;
 export const eye=p=>p.crouch?.98:1.63;
 export const hand=(s,p)=>s.items[p.slots[p.slot]];
 export const powered=(s,p)=>!!hand(s,p)?.on;
-export const lockerOf=(s,p)=>s.cabinets.findIndex(c=>c.by===p.id);
+export const cabinetAt=p=>lockers.findIndex(l=>Math.abs(p.x-l.x)<l.w*.47&&Math.abs(p.z-l.z)<l.d*.5);
+export function lockerOf(s,p){
+ const i=cabinetAt(p);
+ return i>=0&&s.cabinets[i].at<.08?i:-1;
+}
 export const deployables=[3,5,6,7,9];
 export function along(line,v=.5){return{x:line.x+v*line.dx,z:line.z+v*line.dz}}
 export function lockerPanel(i,at,side){
  const l=lockers[i],a=at*1.47;
- return {x:l.x+side*l.w/2,z:l.z+l.d/2,dx:-side*l.w*.49*Math.cos(a),dz:l.w*.49*Math.sin(a)};
+ return {x:l.x+side*l.w/2,z:l.z+l.d/2,dx:-side*l.w*.5*Math.cos(a),dz:l.w*.5*Math.sin(a)};
 }
 function hitsPanel(s,test,ignore=-1){
- return s.cabinets.some((c,i)=>i!==ignore&&c.at>0&&(test(lockerPanel(i,c.at,-1))||test(lockerPanel(i,c.at,1))));
+ return s.cabinets.some((c,i)=>i!==ignore&&(test(lockerPanel(i,c.at,-1))||test(lockerPanel(i,c.at,1))));
 }
 function lineDist(p,l){return dist(p,along(l,clamp(((p.x-l.x)*l.dx+(p.z-l.z)*l.dz)/(l.dx*l.dx+l.dz*l.dz),0,1)))}
 function through(a,b,l){
  const x=b.x-a.x,z=b.z-a.z,det=x*l.dz-z*l.dx;
  if(Math.abs(det)<.00001)return false;
  const u=((l.x-a.x)*l.dz-(l.z-a.z)*l.dx)/det,v=((l.x-a.x)*z-(l.z-a.z)*x)/det;
- return u>.002&&u<.998&&v>=0&&v<=1;
+ // Shared hinge endpoints can differ by one rounding step in world coordinates.
+ return u>.002&&u<.998&&v>=-1e-8&&v<=1+1e-8;
 }
 export function clear(x,z,hunt=false,r=.21,s=null){
  if(z<5?!inside({x,z}):Math.abs(x)>6.9||z>11.5)return false;
  if(hunt&&z>4.81)return false;
  if(z>=5&&z<5.32&&Math.abs(x)>5.76)return false;
  if(s&&(s.doors.some((d,i)=>lineDist({x,z},leaf(i,d.at))<r+.034)||hitsPanel(s,l=>lineDist({x,z},l)<r+.023)))return false;
- if(z>10.23&&Math.abs(x)<1.76)return false;
- return !blocks.some(([a,b,w,d])=>Math.abs(x-a)<w*.5+r&&Math.abs(z-b)<d*.5+r);
+ if(z>5&&(s?.table&&overTable(s.table,x,z,r)||Math.abs(z-6.46)<.063+r&&Math.abs(Math.abs(x)-1.46)<.063+r))return false;
+ return !(s?shell:blocks).some(([a,b,w,d])=>Math.abs(x-a)<w*.5+r&&Math.abs(z-b)<d*.5+r);
 }
 export function move(p,x,z,locked=false,s=null){
  // A gate closing at the threshold must leave a route back into the corridor.
@@ -71,7 +73,7 @@ export function sees(a,b,crouch=false,s=null,ignore=-1,ignoreLocker=-1){
   if(s.doors.some((d,i)=>i!==ignore&&through(a,b,leaf(i,d.at))))return false;
   if(hitsPanel(s,l=>through(a,b,l),ignoreLocker))return false;
  }
- for(const [x,z,w,d,k] of blocks){
+ for(const [x,z,w,d,k] of shell){
   if(k&&!crouch&&!tall.has(k))continue;
   const dx=b.x-a.x||1e-8,dz=b.z-a.z||1e-8;
   const u=(x-w/2-a.x)/dx,v=(x+w/2-a.x)/dx,l=(z-d/2-a.z)/dz,h=(z+d/2-a.z)/dz;
@@ -152,16 +154,16 @@ function waypoint(a,b,s){
 }
 const choose=a=>a[Math.floor(Math.random()*a.length)];
 
-export function createGame(list,type=choose([0,1,2,3,4]),home=choose(homes),set=choose([0,1])){
- const players={},items=[];
+export function createGame(list,type=choose([0,1,2,3,4]),home=choose(homes)){
+ const players={},items=[],table=worktable(list.length);
  list.forEach(({id,name},i)=>{
-  let slots=[];
-  gear.forEach((name,gear)=>{
-   const item={id:items.length,gear,state:'stock',on:false,charges:2};
-   if(gear<3){slots.push(item.id);item.state='hand'}
+  gear.forEach((_,gear)=>{
+   const item={id:items.length,gear,state:'table',setup:false,on:false,charges:2,...berth(table,gear,i)};
+   if(gear===2)item.temp=9;
    items.push(item);
   });
-  players[id]={id,name,x:(i-(list.length-1)*.5)*.43,z:8.5+(i%2)*.7,yaw:0,pitch:0,san:100,dead:false,tool:0,lamp:true,crouch:false,voice:false,slots,slot:0,pick:-1,scan:12,walk:false};
+  const x=table.x+(i-(list.length-1)*.5)*.81;
+  players[id]={id,name,x,z:Math.min(11.34,table.z+table.d/2+2.18),yaw:Math.atan((x-table.x)/3),pitch:-.268,san:100,dead:false,tool:-1,lamp:true,crouch:false,voice:false,slots:Array(slotsCount).fill(-1),slot:0,pick:-1,walk:false,ack:0};
  });
  const clutter=[];
  for(const [,x,z,w,d] of props.filter(v=>v[0]==='desk')){
@@ -171,8 +173,8 @@ export function createGame(list,type=choose([0,1,2,3,4]),home=choose(homes),set=
    clutter.push({x:u,z:v,y:.86,kind:k,base:{x:u,z:v}});
   }
  }
- const s={t:0,players,lights:Array(rooms.length).fill(false),power:false,marks:[],items,events:[],hunt:null,manifest:null,ghost:null,look:choose([0,1,2]),done:null,temps:rooms.map(()=>11+Math.random()*4),entered:false,doors:doors.map((_,i)=>({at:i===0?1:0,to:i===0?1:0})),cabinets:lockers.map(()=>({by:null,open:false})),clutter};
- return {s,type,home,e:kinds[type].sets[set],g:{...spawns[home],yaw:0},target:spawns[home],linger:12,action:4,pulse:16,swap:115,attempt:5,blocked:0,blind:0,seen:0,seq:0,focus:choose(Object.keys(players)),last:null,pathAt:0,noise:[],report:[],observed:{},huntCount:0};
+ const s={t:0,players,lights:Array(rooms.length).fill(false),power:false,marks:[],items,table,events:[],hunt:null,manifest:null,ghost:null,look:choose([0,1,2]),done:null,temps:rooms.map(()=>10+Math.random()*4),entered:false,doors:doors.map((_,i)=>({at:i===0?1:0,to:i===0?1:0})),cabinets:lockers.map(()=>({at:0,open:false})),clutter};
+ return {s,type,home,e:kinds[type].e,ambient:s.temps.slice(),g:{...spawns[home],yaw:0},target:spawns[home],linger:12,action:4,pulse:16,swap:115,attempt:5,blocked:0,blind:0,seen:0,seq:0,focus:choose(Object.keys(players)),last:null,pathAt:0,noise:[],huntCount:0};
 }
 // Failures are driven by world time, so camera feeds and held devices agree across peers.
 export function interference(s,p){
@@ -197,12 +199,12 @@ export function ready(s){return s.entered&&!s.hunt&&Object.values(s.players).eve
 export function finish(game){
  const {s,type}=game;
  if(!ready(s)&&Object.values(s.players).some(q=>!q.dead))return false;
- s.done={type,home:game.home,e:game.e,report:game.report,hunts:game.huntCount,time:Math.floor(s.t-(game.begin||0))};
+ s.done={type,home:game.home,e:game.e,hunts:game.huntCount,time:Math.floor(s.t-(game.begin||0))};
  s.ghost=s.manifest=s.hunt=null;return true;
 }
 export function aim(s,p){
  if(!p||p.dead)return null;
- const hidden=lockerOf(s,p);if(hidden>=0)return {what:'exit',i:hidden};
+ const within=cabinetAt(p);
  const dx=-Math.sin(p.yaw),dz=-Math.cos(p.yaw);
  const targets=[];
  function add(what,i,q,y,r,hh,reach=2.42){
@@ -217,8 +219,20 @@ export function aim(s,p){
  s.doors.forEach((d,i)=>{const line=leaf(i,d.at);for(let n=0;n<10;n++)add('door',i,along(line,.05+n*.1),1.1,.145,1.14)});
  switches.forEach((q,i)=>add('switch',i,q,1.39,.24,.31));
  add('power',0,panel,1.54,.34,.51);
- lockers.forEach((l,i)=>add('locker',i,{x:l.x,z:l.z+l.d/2+.065},1.13,l.w/2,1.12,1.79));
- s.items.forEach(o=>{if(o.state==='floor')add('item',o.id,o,(o.y||0)+(o.gear===3&&o.setup?.51:.09),o.gear===5?.46:.34,o.gear===3&&o.setup?.72:.36,3.05)});
+ lockers.forEach((l,i)=>{
+  const at=s.cabinets[i].at;
+  // From inside, the frame is within reach even without turning around.
+  if(within===i){targets.push({what:'locker',i,score:-1});return}
+  add('locker',i,{x:l.x,z:l.z+l.d/2+.03},1.13,l.w/2,1.12,1.95);
+  if(at>0)for(const side of [-1,1]){
+   const leaf=lockerPanel(i,at,side);
+   for(const v of [.12,.39,.66,.93])add('locker',i,along(leaf,v),1.13,.16,1.12,1.95);
+  }
+ });
+ s.items.forEach(o=>{
+  if(o.state==='table')add('item',o.id,o,o.y+.09,.267,.225,3.15);
+  if(o.state==='floor'&&!o.flight)add('item',o.id,o,o.gear===3&&o.setup?.51:.09,o.gear===5&&o.setup?.46:.34,o.gear===3&&o.setup?.72:.36,3.05);
+ });
  s.clutter.forEach((o,i)=>add('cup',i,o,o.y+.11,.17,.19));
  windows.forEach((o,i)=>add('glass',i,o,1.55,.64,.76,1.75));
  return targets.sort((a,b)=>a.score-b.score)[0]||null;
@@ -229,7 +243,7 @@ function toggle(game,i,to){
 }
 function swing(game,dt){
  const {s}=game;
- const bodies=Object.values(s.players).filter(p=>!p.dead&&lockerOf(s,p)<0);
+ const bodies=Object.values(s.players).filter(p=>!p.dead);
  s.cabinets.forEach((c,i)=>{
   const at=c.at||0;
   if(at===+c.open)return;
@@ -272,58 +286,72 @@ function remove(s,p,o,where){
 }
 function pickUp(game,p,item){
  const s=game.s;
- if(item.state!=='floor')return;
- let n=p.slots.indexOf(-1);
+ if(!['floor','table'].includes(item.state)||item.flight)return;
+ let n=p.slots[p.slot]<0?p.slot:p.slots.indexOf(-1);
  if(n<0){
-  // Exchange the held item in place. Picking up a deployed tool never duplicates it.
+  // A swap uses exactly the spot that was just vacated.
   n=p.slot;const old=hand(s,p);if(!old)return;
-  Object.assign(old,{state:'floor',setup:old.gear===5,x:item.x,z:item.z,y:0,yaw:p.yaw,at:s.t});
+  const {x,y,z,yaw,state}=item;
+  Object.assign(old,{state,setup:false,x,y,z,yaw,at:s.t});
+  if(old.gear===6)old.on=false;
  }
  p.slots[n]=item.id;item.state='hand';item.setup=false;setSlot(s,p,n);
+ if(item.gear===6)item.on=false;
  emit(game,'click',item);
 }
-function lay(game,p,item,drop=false){
- if(item.gear===5)drop=false;
- const s=game.s;
- const d=clamp(eye(p)/Math.max(.15,-Math.tan(p.pitch)),.38,1.38);
- let q;
- const radius=item.gear===5?.38:item.gear===3?.29:.21;
- outer:for(const angle of [0,-.32,.32,-.63,.63]){
-  for(let r=d;r>=.29;r-=.1){
-   const test={x:p.x-Math.sin(p.yaw+angle)*r,z:p.z-Math.cos(p.yaw+angle)*r};
-   if(!clear(test.x,test.z,false,radius,s)||!sees(p,test,true,s))continue;
-   if(s.items.some(o=>o.state==='floor'&&dist(test,o)<radius+(o.gear===5?.38:.23)))continue;
-   q=test;break outer;
+export function placement(s,p,item,drop=false){
+ const radius=!drop&&item.gear===5?.4:(item.gear===3||item.gear===7?.29:.21);
+ const dx=-Math.sin(p.yaw),dz=-Math.cos(p.yaw);
+ const d=drop?clamp(1.7+p.pitch, .42,2.1):clamp(eye(p)/Math.max(.15,-Math.tan(p.pitch)),.38,1.52);
+ // Empty spaces on the bench can be reused. No equipment exists off-map.
+ const b=s.table;
+ if(p.z>5&&p.pitch<-.02){
+  const reach=(eye(p)-b.y)/-Math.tan(p.pitch),x=p.x+dx*reach,z=p.z+dz*reach;
+  if(reach<=3.1&&overTable(b,x,z,.05)){
+   const col=clamp(Math.round((x-b.x)/.53)+5,0,10),row=clamp(Math.round((b.z-z-.035)/.77+(b.rows-1)*.5),0,b.rows-1);
+   const spot=berth(b,col,row);
+   if(!s.items.some(o=>o.state==='table'&&dist(spot,o)<.25))return {...spot,state:'table',setup:false};
   }
  }
- if(!q)return;
- Object.assign(item,q,{y:0,yaw:p.yaw,pitch:clamp(p.pitch,-.32,.32),setup:!drop,at:s.t});
- if(!drop&&[3,6].includes(item.gear))item.on=true;
- remove(s,p,item,'floor');emit(game,'click',q);
+ for(const angle of [0,-.32,.32,-.63,.63]){
+  for(let r=d;r>=.27;r-=.1){
+   const q={x:p.x-Math.sin(p.yaw+angle)*r,z:p.z-Math.cos(p.yaw+angle)*r};
+   if(!clear(q.x,q.z,false,radius,s)||!sees(p,q,true,s)||s.hunt&&inside(q)!==inside(p))continue;
+   if(p.z>5&&[.25,.5,.75].some(f=>overTable(b,p.x+(q.x-p.x)*f,p.z+(q.z-p.z)*f)))continue;
+   if(s.items.some(o=>o.state==='floor'&&dist(q,o)<radius+(o.gear===5&&o.setup?.39:.22)))continue;
+   return {...q,state:'floor',y:0,yaw:p.yaw,setup:!drop&&deployables.includes(item.gear)};
+  }
+ }
+ return null;
 }
-function leaveLocker(game,p,i){
- const l=lockers[i],s=game.s;
- const z=l.z+l.d/2+.72;
- if(!clear(l.x,z,false,.21,s))return;
- s.cabinets[i]={open:true,at:1,by:null};
- p.z=z;p.x=l.x;emit(game,'hinge',p);
+function lay(game,p,item,drop=false){
+ const s=game.s,q=placement(s,p,item,drop);
+ if(!q)return;
+ Object.assign(item,q,{pitch:clamp(p.pitch,-.32,.32),at:s.t});
+ if(q.setup&&[3,6].includes(item.gear))item.on=true;
+ if(drop&&q.state==='floor')item.flight={x:p.x,z:p.z,y:eye(p)-.38,at:s.t};
+ remove(s,p,item,q.state);
+ if(!item.flight)emit(game,'click',q);
+}
+export function disconnect(game,id){
+ const {s}=game,p=s.players[id];
+ if(!p)return;
+ for(const n of p.slots){
+  const item=s.items[n];if(!item)continue;
+  const q=placement(s,p,item,true)||{x:p.x,y:0,z:p.z,yaw:p.yaw,state:'floor',setup:false};
+  Object.assign(item,q,{on:false,at:s.t});
+ }
+ delete s.players[id];
 }
 export function act(game,id,m){
  const {s,g,type}=game,p=s.players[id];if(!p||s.done)return;
  const t=s.t,here=room(p);
  if(m.a==='pick'&&Number.isInteger(m.v)&&(m.v===-1||kinds[m.v]))p.pick=m.v;
  if(p.dead)return;
- if(m.a==='slot'&&[0,1,2].includes(m.v)){setSlot(s,p,m.v);return}
- const item=hand(s,p),hidden=lockerOf(s,p);
+ if(m.a==='slot'&&Number.isInteger(m.v)&&m.v>=0&&m.v<slotsCount){setSlot(s,p,m.v);return}
+ const item=hand(s,p);
  if(m.a==='toggle'&&item&&[0,1,2,3,4].includes(item.gear)){
   item.on=!item.on;emit(game,'click',p);return;
- }
- if(hidden>=0){if(m.a==='interact')leaveLocker(game,p,hidden);return}
- if(m.a==='equip'&&Number.isInteger(m.v)&&gear[m.v]&&!inside(p)&&[0,1,2].includes(m.slot)){
-   const found=s.items.find(o=>o.state==='stock'&&o.gear===m.v);
-   if(!found)return;
-   const old=s.items[p.slots[m.slot]];if(old){old.state='stock';old.on=false}
-   p.slots[m.slot]=found.id;found.state='hand';found.on=false;setSlot(s,p,m.slot);emit(game,'click',p);return;
  }
  if(m.a==='interact'){
   const target=aim(s,p);if(!target)return;
@@ -335,20 +363,15 @@ export function act(game,id,m){
   if(what==='cup')throwCup(game,i,false);
   if(what==='glass'){emit(game,'glass',windows[i]);noise(game,windows[i],8,'стук по стеклу')}
   if(what==='locker'){
-   const c=s.cabinets[i],l=lockers[i];
-   if(c.by)return;
-   if(c.open&&p.z>l.z+l.d/2){
-    c.by=id;c.open=false;c.at=0;p.x=l.x;p.z=l.z;p.yaw=Math.PI;p.pitch=0;
-   }else c.open=true;
+   const c=s.cabinets[i];c.open=!c.open;
    emit(game,'hinge',p);
   }
   return;
  }
- if(!item||p.cool>t)return;
- if(m.a==='drop'){lay(game,p,item,true);return}
- if(m.a!=='use')return;
+ if(!item)return;
+ if(m.a==='drop'||m.a==='place'){lay(game,p,item,m.a==='drop');return}
+ if(m.a!=='use'||p.cool>t||deployables.includes(p.tool))return;
  p.cool=t+.35;
- if(deployables.includes(p.tool)){lay(game,p,item);return}
  if(p.tool<3){item.on=!item.on;emit(game,'click',p)}
  if(p.tool===4&&!(p.radio>t)){
   item.on=true;p.radio=t+2.8;emit(game,'static',p);noise(game,p,7,'запрос приёмника');
@@ -360,15 +383,19 @@ export function act(game,id,m){
  if(p.tool===8&&!(p.smoke>t)){p.smoke=t+5;remove(s,p,item,'spent');emit(game,'smoke',p)}
 }
 
-export function input(game,id,m){
+export function input(game,id,m,local=false){
  const {s}=game,p=s.players[id];if(!p||p.dead||s.done)return;
  if(![m.x,m.z,m.yaw,m.pitch].every(Number.isFinite))return;
- const hidden=lockerOf(s,p)>=0;
- if(!hidden&&dist(m,p)<1.9&&(!s.hunt||inside(m)===inside(p))){
-  move(p,m.x-p.x,m.z-p.z,!!s.hunt&&inside(p),s);
+ if(local){
+  // This player's individual steps were already collision tested by the render loop.
+  p.x=m.x;p.z=m.z;
+ }else{
+  if(!Number.isSafeInteger(m.seq)||m.seq<=p.ack)return;
+  p.ack=m.seq;
+  if(dist(m,p)<1.9&&(!s.hunt||inside(m)===inside(p)))move(p,m.x-p.x,m.z-p.z,!!s.hunt&&inside(p),s);
  }
  p.yaw=m.yaw;p.pitch=clamp(m.pitch,-1.5,1.5);p.crouch=!!m.crouch;p.lamp=!!m.lamp;
- p.voice=!!m.voice;p.radioTalk=!!m.radioTalk;p.walk=!!m.walk&&!hidden;p.run=p.walk&&!!m.run;
+ p.voice=!!m.voice;p.radioTalk=!!m.radioTalk;p.walk=!!m.walk;p.run=p.walk&&!!m.run;
 }
 export function eventPos(s,m){
  if(m.surface==='door')return along(leaf(m.index,s.doors[m.index].at),.76);
@@ -384,7 +411,17 @@ function field(s,p){
 }
 export function reading(s,p){
  const on=powered(s,p)&&!interference(s,p);
- return {emf:on&&p.tool===0?field(s,p):0,temp:on?p.scan:null};
+ return {emf:on&&p.tool===0?field(s,p):0,temp:on&&p.tool===2?hand(s,p).temp:null};
+}
+// The sensing element belongs to the individual thermometer, even on the ground.
+function sample(s,o,p,dt){
+ if(!o.on)return;
+ if(o.gear===0)o.level=field(s,p);
+ if(o.gear!==2)return;
+ const i=room(p),air=s.temps[i]??9,spot=s.trail?.[i];
+ const gradient=spot?Math.min(2.1,Math.max(0,12-air)*.2)*clamp((dist(spot,p)-.8)/4,0,1):0;
+ const target=air+gradient+.21*Math.sin(s.t*1.17+p.x*.87);
+ o.temp+=(target-o.temp)*(1-Math.exp(-dt*.68));
 }
 function trace(game,pos,surface,index){
  const {s}=game;
@@ -422,10 +459,8 @@ function chooseWork(game,alive){
  }
  if(type===0&&Math.random()<.25)emit(game,'sing',g);
 }
-function report(game,reason){
- const {s}=game;
- game.report.push({time:Math.floor(s.t-game.begin),reason});
- if(game.report.length>8)game.report.shift();
+export function protectedAt(s,centre,point){
+ return dist(centre,point)<=protection&&sees(centre,point,false,s);
 }
 function attempt(game,alive){
  const {s,g,type}=game,t=s.t;
@@ -434,9 +469,9 @@ function attempt(game,alive){
  const near=alive.some(p=>lockerOf(s,p)<0&&room(p)===room(g)&&sees(g,p,p.crouch,s));
  const threshold=[50,40,50,50,70][type];
  if(avg>threshold||type===1&&near||Math.random()>.48)return;
- let cross=s.items.find(o=>o.state==='floor'&&o.setup&&o.gear===7&&o.charges>0&&dist(g,o)<3&&sees(g,o,false,s));
- if(cross){cross.charges--;game.blocked=t+25;emit(game,'burn',cross);report(game,'Распятие остановило попытку охоты.');return}
- game.huntCount++;game.cause='';game.chased='';game.disoriented=false;
+ let cross=s.items.find(o=>o.state==='floor'&&o.setup&&o.gear===7&&o.charges>0&&protectedAt(s,o,g));
+ if(cross){cross.charges--;game.blocked=t+25;emit(game,'burn',cross);return}
+ game.huntCount++;game.cause='';game.chased='';
  for(const p of alive)if(inside(p)&&p.z>4.81)p.z=4.81;
  s.hunt={start:t,end:t+grace+pursuit,origin:{x:g.x,z:g.z}};game.last=null;game.seen=0;s.manifest=null;game.pathAt=0;emit(game,'slam',{x:0,z:5});
  emit(game,'inhale',g);
@@ -445,8 +480,7 @@ function attempt(game,alive){
 }
 function endHunt(game,hit=null){
  const {s,home}=game;
- if(hit)report(game,hit.name+' погиб. '+(game.cause||'Призрак подошёл вплотную.')+' Последний контакт — '+rooms[room(hit)][2]+'.');
- else report(game,game.disoriented?'Дым сбил преследование. До конца охоты жертв не было.':game.cause?game.cause+' Призрак потерял след до конца охоты.':'До конца охоты никто не выдал своё положение.');
+ if(hit)hit.cause=game.cause||'Близкий контакт';
  s.hunt=null;s.lights.fill(false);game.blocked=Math.max(game.blocked,s.t+25);game.g={...spawns[home],yaw:0};game.target=spawns[home];game.linger=s.t+6;game.pathAt=0;emit(game,'unlatch',{x:0,z:5});
 }
 function travel(game,target,speed,dt){
@@ -482,7 +516,7 @@ function chase(game,alive,dt){
  if(prey&&type===0&&victims.includes(focus)&&canSee(focus))prey=focus;
  game.seen=prey?Math.min(12,game.seen+dt):Math.max(0,game.seen-dt*1.5);
  if(prey){
-  if(game.chased!==prey.id)game.cause=prey.name+' попал в поле зрения.';
+  if(game.chased!==prey.id)game.cause='Погиб в поле зрения призрака';
   game.chased=prey.id;
   game.last={x:prey.x,z:prey.z,who:prey.id,until:t+6};
  }else if(!blind){
@@ -493,13 +527,15 @@ function chase(game,alive,dt){
   }
  }
  if(!blind)for(const [i,c] of s.cabinets.entries()){
-  if(!c.by)continue;
-  const l=lockers[i],p=s.players[c.by],entry={x:l.x,z:l.z+.72};
-  if(!p||dist(entry,g)>1.25||!sees(g,entry,false,s))continue;
-  const saw=game.last?.who===p.id&&game.last.until>t&&dist(game.last,entry)<1.1;
-  if(saw||p.lamp||p.voice||p.radioTalk||[0,1,2,3,4].includes(p.tool)&&powered(s,p)){
-   game.cause=saw?'Призрак проверил последнее известное место у шкафа.':'В шкафу остался свет, звук или включённый прибор.';
-   leaveLocker(game,p,i);game.last={...entry,until:t+4};game.chased=p.id;
+  const l=lockers[i],entry={x:l.x,z:l.z+l.d/2+.38};
+  if(c.open||dist(entry,g)>1.24||!sees(g,entry,false,s))continue;
+  const p=victims.find(q=>cabinetAt(q)===i);
+  if(!p)continue;
+  const saw=game.last?.who===p.id&&game.last.until>t&&dist(game.last,entry)<1.38;
+  if(saw||p.lamp||p.voice||p.radioTalk||p.tool<5&&powered(s,p)){
+   game.cause=saw?'Призрак видел вход в шкаф':p.lamp?'Свет в шкафу':p.voice||p.radioTalk?'Голос в шкафу':'Включённый прибор в шкафу';
+   c.open=true;c.check=t;emit(game,'hinge',entry);
+   game.last={...entry,until:t+4};game.chased=p.id;
   }
  }
  if(game.last&&(dist(game.last,g)<.25||game.last.until<t)){game.last=null;game.linger=0}
@@ -518,10 +554,14 @@ function chase(game,alive,dt){
  if(type===4&&!lit)speed+=.38;
  travel(game,game.last||game.target,blind?.65:speed,dt);
  if((game.step||0)<t){emit(game,'step',g);game.step=t+.66/speed}
- const hit=victims.find(p=>lockerOf(s,p)<0&&dist(p,g)<.61&&sees(g,p,p.crouch,s));
+ const hit=victims.find(p=>{
+  const c=s.cabinets[cabinetAt(p)];
+  if(c&&(c.at<.74||t-c.check<.72))return false;
+  return dist(p,g)<(c?1.14:.61)&&sees(g,p,p.crouch,s);
+ });
  if(!blind&&hit&&t>=s.hunt.start+grace+.45){
   hit.dead=true;hit.lamp=false;hit.voice=false;emit(game,'death',hit);
-  for(let i=0;i<3;i++){setSlot(s,hit,i);const item=hand(s,hit);if(item){Object.assign(item,{x:hit.x+.16*(i-1),z:hit.z,y:0,yaw:hit.yaw,setup:item.gear===5,at:t});remove(s,hit,item,'floor')}}
+  for(let i=0;i<slotsCount;i++){setSlot(s,hit,i);const item=hand(s,hit);if(item){Object.assign(item,{x:hit.x+.1*(i-1.5),z:hit.z,y:0,yaw:hit.yaw,setup:false,at:t});remove(s,hit,item,'floor')}}
   endHunt(game,hit);
  }
 }
@@ -534,6 +574,10 @@ export function tick(game,dt){
  s.events=s.events.filter(e=>t-e.t<2);s.marks=s.marks.filter(m=>t-m.t<75);
  game.noise=game.noise.filter(n=>t-n.t<1);
  swing(game,dt);animateCups(game);
+ for(const o of s.items){
+  if(o.flight&&t-o.flight.at>=.38){delete o.flight;emit(game,'click',o);noise(game,o,3,'падение прибора')}
+  if(o.state==='floor'||o.state==='table')sample(s,o,o,dt);
+ }
  for(const p of alive){
   const i=room(p),hidden=lockerOf(s,p)>=0;
   if(p.walk&&!(p.nextStep>t)){
@@ -546,14 +590,9 @@ export function tick(game,dt){
    p.nextNoise=t+.62;
   }
   if(i>=0&&!(s.lights[i]&&s.power))p.san=Math.max(0,p.san-dt*(Object.keys(s.players).length===1?.24:.31));
-  if(p.tool===2&&powered(s,p)){
-   const cold=s.trail?.[i];
-   const edge=cold?clamp((dist(cold,p)-1)*1.25,0,6):0;
-   const air=(s.temps[i]??9)+edge+Math.sin(t*1.17+p.x*.87)*.26;
-   p.scan+=(air-p.scan)*Math.min(1,dt*.48);
-  }
+  if(p.tool===2)sample(s,hand(s,p),p,dt);
   if(p.smoke>t&&p.smoked!==p.smoke&&dist(g,p)<3.8&&sees(p,g,false,s)){
-   p.smoked=p.smoke;game.blocked=t+(type===4?60:90);game.blind=t+5;game.last=null;game.disoriented=true;
+   p.smoked=p.smoke;game.blocked=t+(type===4?60:90);game.blind=t+5;game.last=null;
   }
  }
  if(!s.entered){
@@ -568,7 +607,7 @@ export function tick(game,dt){
  }
  s.temps=s.temps.map((v,i)=>{
   const present=i===where&&!s.hunt;
-  const goal=present?(i===game.home?(has(game,2)?-4:2.4):5.5):(s.power?17:12.4);
+  const goal=present?(i===game.home?(has(game,2)?-4:2.4):5.5):(game.ambient[i]+(s.power?4:0));
   return v+clamp(goal-v,-dt*.105,dt*(i===game.home?.018:.065));
  });
  if(s.manifest?.end<t)s.manifest=null;
@@ -606,12 +645,6 @@ export function tick(game,dt){
  g=game.g;
  for(const o of s.items){
   if(o.state!=='floor')continue;
-  if(o.on&&o.gear===0)o.level=field(s,o);
-  if(o.on&&o.gear===2){
-   const i=room(o),spot=s.trail[i];
-   const target=(s.temps[i]??9)+(spot?clamp((dist(spot,o)-1)*1.25,0,6):0);
-   o.temp=(o.temp??12)+(target-(o.temp??12))*Math.min(1,dt*.48);
-  }
   if(!o.setup)continue;
   if(o.gear===9&&!o.broken&&dist(o,g)<.77&&sees(o,g,false,s)){o.broken=true;emit(game,'scratch',o)}
  }
@@ -624,7 +657,7 @@ export function tick(game,dt){
  if(proj&&has(game,6)&&!s.hunt&&!s.manifest&&!(game.nextDots>t)&&dist(game.target,g)>.29){
   game.nextDots=t+14+Math.random()*11;game.showDots=t+1.94;
  }
- s.dots=proj&&game.showDots>t&&!s.hunt?{...g}:null;
- s.ghost=s.hunt&&t>=s.hunt.start+3?{...g}:null;
+ s.dots=proj&&game.showDots>t&&!s.hunt?{...g,until:game.showDots}:null;
+ s.ghost=s.hunt&&t>=s.hunt.start+grace?{...g}:null;
  if(!alive.some(p=>!p.dead))finish(game);
 }

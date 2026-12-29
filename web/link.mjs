@@ -1,7 +1,7 @@
 import {acoustic,dist} from './logic.mjs';
 export class Link{
  constructor(callback){
-  this.on=callback;this.peers=new Map();this.list=[];this.id='local';this.host='local';
+  this.on=callback;this.peers=new Map();this.list=[];this.id='local';this.host='local';this.volume=1;
  }
  join(name,code,attempt=1){
   const ws=this.ws=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/signal');
@@ -17,7 +17,7 @@ export class Link{
   };
   const timer=setTimeout(failed,9000);
   this.on('connecting',attempt===1?'Подключение…':'Сервер не ответил. Повторное подключение…');
-  ws.onopen=()=>{if(ws===this.ws)this.send({k:'join',name,code})};
+  ws.onopen=()=>{if(ws===this.ws)this.send({k:'join',protocol:2,name,code})};
   ws.onclose=failed;
   ws.onmessage=async e=>{
    if(this.ws!==ws)return;
@@ -66,7 +66,7 @@ export class Link{
    };
    pc.ondatachannel=e=>attach(e.channel);
    pc.ontrack=e=>{
-    const audio=p.audio=new Audio();audio.autoplay=true;audio.srcObject=new MediaStream([e.track]);audio.play().catch(()=>{});
+    const audio=p.audio=new Audio();audio.volume=p.gain||0;audio.autoplay=true;audio.srcObject=new MediaStream([e.track]);audio.play().catch(()=>{});
    };
    if(offer){
     p.sender=pc.addTransceiver('audio',{direction:'sendrecv'}).sender;
@@ -132,7 +132,8 @@ export class Link{
   for(const [id,p] of this.peers){
     const q=state?.players[id];
     p.gain=me&&q?(q.dead&&!me.dead?0:q.radioTalk?1:Math.sqrt(acoustic(state,me,q))*Math.min(1,2.7/(.01+dist(q,me)))):0;
-    if(p.audio)p.audio.volume=p.gain;
+    p.gain*=this.volume;
+    if(p.audio&&p.audio.volume!==p.gain)p.audio.volume=p.gain;
   }
  }
  resume(){for(const p of this.peers.values())p.audio?.play().catch(()=>{})}

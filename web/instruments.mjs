@@ -35,7 +35,32 @@ export function device(canvas,s,p,time){
   for(let j=0;j<12;j++)rect(-28,56+j*4,62,4,1,'#664b30','#302212');
   if(p.smoke>s.t)for(let j=0;j<25;j++){let f=(time*.7+j/25)%1;c.fillStyle='rgba(204,206,187,'+(.13*(1-f))+')';c.beginPath();c.arc(Math.sin(f*11+time)*f*74,-f*218,12+f*30,0,7);c.fill();rect(-21,0,47,5,2,'#ee6931')}
  }else if(tool===7){
-  rect(-12,-41,24,370,4,'#7d5e3a','#b89257');rect(-90,42,181,24,4,'#775a3a','#b88652');rect(-6,-33,12,242,2,'#47331f');rect(-76,49,153,10,1,'#4e361f');for(let i=0;i<2;i++)rect(i?12:-92,40,80,25,2,i<hand(s,p).charges?'#af8451':'#221713');
+  const worn=grad(-24,48,['#312016','#785033','#97704a','#53331e','#251911']);
+  const gold=grad(-23,46,['#775231','#e5bd75','#a37439','#714b29']);
+  const stud=(x,y,r,fill,edge)=>{
+   c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=fill;c.fill();
+   if(edge){c.strokeStyle=edge;c.lineWidth=1.6;c.stroke()}
+  };
+  const charges=hand(s,p).charges;
+  rect(-22,-67,44,392,4,worn,'#321d10');
+  rect(-124,19,248,48,4,'#392415','#180f08');
+  rect(-122,17,244,42,3,'#694127','#9a7045');
+  rect(-12,-59,24,258,1,gold,'#553420');
+  for(let i=0;i<2;i++){
+   const dir=i?1:-1,alive=i<charges;
+   const metal=alive?'#c29756':'#2f211a';
+   rect(i?11:-117,25,106,26,2,metal,alive?'#f0c77e':'#170f09');
+   rect(i?18:-104,32,86,11,1,alive?'#885a2c':'#100c09');
+   rect(i?106:-123,13,17,50,2,metal,alive?'#edc782':'#1c130e');
+   for(const y of [23,51])stud(dir*114,y,3,'#553824','#a67e48');
+   for(let j=0;j<4;j++)stud(dir*(40+18*j),37,2.4,metal);
+   if(!alive)for(let n=0;n<24;n++)stud(dir*(22+(n*21)%83),23+n*19%34,1+n%4,'#100c099e');
+  }
+  rect(-26,-65,52,15,2,gold,'#d7ad64');
+  for(const [r,color,edge] of [[31,'#412815','#bf9a5c'],[26,gold,'#201711'],[21,'#79512b','#f4c278'],[15,'#31221a','#21190f']])stud(0,38,r,color,edge);
+  for(let i=0;i<12;i++)stud(23*Math.sin(i*Math.PI/6),38+23*Math.cos(i*Math.PI/6),1.7,'#3b271a');
+  for(const y of [0,38,86,122,158])stud(0,y,y===38?9:4,charges?'#d9b677':'#291b13','#4c321e');
+  for(let j=0;j<12;j++)rect(-23,174+j*6,48,6,2,'#433323','#211914');
  }else if(tool===5){
   rect(-108,0,211,290,6,'#34241c','#8f6d4c');rect(-90,11,184,269,3,'#74533c','#321e19');rect(-74,28,152,233,1,'#493627','#bb9961');
   label('БЛОКНОТ',2,97,18,'#c2a275');label('№ 04',2,123,15,'#c2a275');label('✧',2,173,40,'#bba278');
@@ -83,4 +108,38 @@ export function device(canvas,s,p,time){
  rect(27,189,137,198,49,rubber,'#323231');rect(-29,217,142,55,25,rubber,'#303432');
  for(let j=0;j<3;j++)rect(62+j*24,237,21,64,8,'#181c1c','#282d2c');
  c.restore();
+}
+
+// A brief view of the four pockets. No item names, key labels or event messages.
+const outlines=[
+ 'M7 6H21V25H7ZM9 1V6M10 10H11M14 10H15M18 10H19M10 17H18M10 20H18',
+ 'M8 3H20V9L17 13V25H11V13L8 9ZM9 7H19M12 17H16M12 20H16',
+ 'M11 16V5A3 3 0 0 1 17 5V16A5 5 0 1 1 11 16ZM14 11V21M21 5H24M21 10H23',
+ 'M2 7H18V22H2ZM18 12L26 8V21L18 17M6 4H14M6 18H9',
+ 'M4 8H24V24H4ZM8 8L20 2M8 12H20M8 16H13V20H8ZM19 18H20',
+ 'M6 3H23V25H6ZM3 8H8M3 14H8M3 20H8M12 9H19M12 13H18',
+ 'M3 12A11 6 0 1 0 25 12A11 6 0 1 0 3 12M3 12V17A11 6 0 0 0 25 17V12M13 12H15M9 2L10 3M19 2L18 3',
+ 'M11 2H17V8H24V14H17V26H11V14H4V8H11Z',
+ 'M6 4L10 25H18L22 4M11 3L13 14M17 3L15 14M7 14H21M9 18H19',
+ 'M9 3H19V7L22 10V25H6V10L9 7ZM9 7H19M7 13H21M7 21H21M12 17H13M16 17H17',
+ 'M10 3H18V8L21 11V25H7V11L10 8ZM10 7H18M10 17H18M14 13V21'
+];
+let lastBelt='',fade;
+export function pockets(canvas,s,p){
+ const signature=p.slot+'|'+p.slots.join();
+ if(lastBelt===signature)return;
+ lastBelt=signature;fade?.cancel();
+ if(p.dead||p.slots.every(i=>i<0)&&!p.slot)return;
+ const c=canvas.getContext('2d');
+ c.setTransform(2,0,0,2,0,0);c.clearRect(0,0,212,55);
+ for(let i=0;i<p.slots.length;i++){
+  const x=1+i*54,active=p.slot===i,gear=s.items[p.slots[i]]?.gear;
+  c.fillStyle=active?'#e7d6ae':'#09110edb';c.strokeStyle=active?'#fff5d5':'#e4d8c17a';
+  c.lineWidth=1;c.beginPath();c.roundRect(x,3,47,47,4);c.fill();c.stroke();
+  if(gear==null)continue;
+  c.save();c.translate(x+9.5,12);c.lineWidth=1.9;c.lineJoin=c.lineCap='round';
+  c.strokeStyle=active?'#1e2c29':'#ece7d7';
+  c.stroke(new Path2D(outlines[gear]));c.restore();
+ }
+ fade=canvas.animate([{opacity:1},{opacity:1,offset:.67},{opacity:0}],{duration:1720});
 }

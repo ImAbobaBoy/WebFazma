@@ -1,18 +1,18 @@
 <!doctype html>
 <html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Затон — ночная смена</title><link rel="stylesheet" href="/ui.css"></head>
+<title>Затон</title><link rel="stylesheet" href="/ui.css"></head>
 <body>
 <canvas id="view"></canvas><div id="weather"></div><canvas id="device" width="920" height="780" hidden></canvas><div id="reticle" hidden></div>
-<div id="monitor" hidden></div>
+<div id="monitor" hidden></div><canvas id="belt" width="424" height="110" aria-hidden="true" hidden></canvas>
 <main id="menu">
  <section id="panel">
- <h1>ЗАТОН</h1><div class="subtitle">Ночная смена</div>
+ <h1>ЗАТОН</h1>
  <div id="front">
  <label for="name">Позывной</label><input maxlength="18" id="name" autocomplete="off" placeholder="Наблюдатель">
  <button id="create" class="main">Создать комнату <span>→</span></button>
  <div class="row"><input maxlength="8" id="code" autocomplete="off" placeholder="Код комнаты"><button id="join">Войти</button></div>
- <button id="solo">Одиночный выезд <span>01</span></button>
+ <button id="solo">Одиночный выезд</button>
  </div>
  <div id="lobby" hidden>
  <label>Код комнаты</label>
@@ -22,9 +22,8 @@
  <button class="main" id="begin">Выехать <span>→</span></button>
  <button id="leave">Покинуть комнату</button>
  </div>
- <button id="how" class="plain">Управление и правила</button><p id="error"></p>
+ <button id="how" class="plain">Настройки</button><p id="error"></p>
  </section>
- <div class="location"><b>ГИДРОПОСТ № 04</b><br>Северная протока &nbsp; • &nbsp; 02:17</div>
 </main>
-<div id="modal" hidden><article id="sheet"></article></div>
+<div id="modal" hidden><article id="sheet" role="dialog" aria-modal="true"></article></div>
 <script type="module" src="/app.mjs"></script></body></html>

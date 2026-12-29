@@ -1,12 +1,18 @@
+// End-to-end controls and movement. Clock is stepped only to avoid timing differences
+// on software graphics. Test observation never changes scene or player state.
 const {chromium}=require('playwright'),assert=require('node:assert/strict'),path=require('path');
 process.env.PORT='18622';require('./server.cjs');
 (async()=>{
- const browser=await chromium.launch({channel:'msedge',headless:true,args:['--disable-background-networking','--enable-unsafe-swiftshader','--use-angle=swiftshader']});
- const p=await browser.newPage({viewport:{width:1080,height:710},deviceScaleFactor:.81});
- p.setDefaultTimeout(16000);
- p.on('pageerror',e=>console.log('Error',e.message));
- p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(-800))});
- // Run normal input and simulation ticks. Draw only the moments being inspected on software WebGL.
+ const browser=await chromium.launch({channel:'msedge',headless:true,args:['--disable-background-networking','--enable-gpu']});
+ const p=await browser.newPage({viewport:{width:1366,height:768}});
+ p.setDefaultTimeout(7500);
+ const errors=[];
+ p.on('pageerror',e=>{errors.push(e.message);console.log(e.stack)});
+ p.on('console',m=>{if(m.type()==='error'){errors.push(m.text());console.log(m.text().slice(-800))}});
+ await p.route('**/app.mjs',async route=>{
+  const response=await route.fetch();
+  await route.fulfill({response,body:(await response.text())+'\nwindow.readScene=()=>({me,s,open,feed,prefs,ambience:radio.indoors,voice:net.volume});'});
+ });
  await p.addInitScript(()=>{
   const native=window.setInterval, frames=[];
   let now=125,step;
@@ -19,59 +25,113 @@ process.env.PORT='18622';require('./server.cjs');
   };
  });
  const advance=(ms,draw=false)=>p.evaluate(([ms,draw])=>window.advance(ms,draw),[ms,draw]);
+ const state=()=>p.evaluate(()=>window.readScene());
+ const pic=async name=>{await advance(25,true);await p.screenshot({path:path.join(__dirname,'shift-'+name+'.jpg'),quality:95})};
+ const press=key=>p.keyboard.press(key);
+ const button=act=>p.click('[data-do="'+act+'"]');
+ const hold=async(key,ms)=>{await p.keyboard.down(key);await advance(ms);await p.keyboard.up(key)};
+ const locked=async()=>{if(!await p.evaluate(()=>!!document.pointerLockElement))await p.mouse.click(640,380);await advance(100)};
+ const turn=async(yaw,pitch=0)=>{
+  await locked();
+  const {me,prefs}=await state();
+  const d=yaw-me.yaw,dx=Math.atan2(Math.sin(d),Math.cos(d)),dy=pitch-me.pitch;
+  const scale=prefs.sensitivity*.000021;
+  await p.evaluate(([x,y])=>{
+   const n=Math.max(1,Math.ceil(Math.hypot(x,y)/90));
+   for(let i=0;i<n;i++)window.dispatchEvent(new MouseEvent('mousemove',{movementX:Math.round((i+1)*x/n)-Math.round(i*x/n),movementY:Math.round((i+1)*y/n)-Math.round(i*y/n)}));
+  },[-dx/scale,-dy/scale]);
+ };
+ const face=async(x,z,y=1.5)=>{
+  const {me}=await state();
+  await turn(Math.atan2(me.x-x,me.z-z),Math.atan2(y-(me.crouch?.98:1.63),Math.hypot(me.x-x,me.z-z)));
+ };
+ const walk=async(x,z)=>{
+  const {me}=await state();
+  await face(x,z,1.63);
+  await hold('w',Math.round(Math.hypot(me.x-x,me.z-z)/1.75*40)*25);
+  const a=(await state()).me;
+  assert(Math.hypot(a.x-x,a.z-z)<.075,'Blocked walking to '+[x,z]+', got '+[a.x,a.z]);
+ };
+ const pickup=async gear=>{
+  const q=(await state()).s.items[gear];
+  await face(q.x,q.z,q.y+.075);
+  await press('e');
+  assert.equal((await state()).me.tool,gear,'wrong item '+gear);
+ };
  await p.goto('http://127.0.0.1:18622/');
- await p.click('#solo');await p.waitForTimeout(360);
- const pic=async name=>{await advance(25,true);await p.screenshot({path:path.join(__dirname,'shift-'+name+'.jpg'),quality:94})};
- await pic('brief');
- async function step(cmd){
-  for(const item of cmd.trim().split(/ +/)){
-   let [key,n,v]=item.split(':');
-   if(key==='pic'){await pic(n);continue}
-   if(key==='press'){await p.keyboard.press(n);continue}
-   if(key==='btn'){await p.click('[data-do="'+n+'"]');continue}
-   if(key==='start'){await p.click('#solo');continue}
-   if(key==='wait'){await advance(+n);continue}
-   if(key==='turn'){
-    await p.evaluate(([x,y])=>window.dispatchEvent(new MouseEvent('mousemove',{movementX:x,movementY:y})),[Math.round(n*8.311),Math.round((v||0)*8.311)]);
-    continue;
-   }
-   if(key==='left'||key==='right'){await p.dispatchEvent('#view','mousedown',{button:key==='left'?0:2});continue}
-   if(n){await p.keyboard.down(key);await advance(+n);await p.keyboard.up(key)}
-   else if(key)await p.keyboard.press(key);
-  }
- }
- // No input from the terminal. Use only visible UI, keyboard and pointer events.
- await step('btn:back right pic:yard w:2500 pic:hall f pic:dark f turn:-90:5 e pic:power turn:215:6 e turn:-125:-11 f pic:lit');
- await step('f w:1100 turn:-90:0 w:1225 turn:90:0 pic:locker e wait:500 pic:wardrobe e wait:400 f right pic:hidden');
- await step('wait:362000 j pic:late');
- console.log((await p.innerText('#sheet')).match(/Наблюдатель.*?%/)?.[0]||'inspect late frame');
- // Exercise leaving the locker and the station after a prolonged stay. No evidence is pre-filled.
- await step('btn:back e wait:250 w:300 turn:-90:0 f pic:leaving');
- if(await p.isVisible('#reticle.reach'))await step('e wait:750');
- await step('w:1225 turn:90:0 w:2575 pic:after j');
- if(await p.isVisible('[data-do=return]:enabled')){
-  await step('btn:return pic:survival');
-  console.log('Timed shelter drill:',await p.innerText('#sheet'));
- }else if(await p.isVisible('[data-do=again]')){
-  console.log('Shelter drill ended during a hunt:',await p.innerText('#sheet'));
- }else console.log('Shelter drill: inspect exit frame for closed gate or obstruction');
- await p.reload();await p.click('#solo');
- await step('btn:rack btn:slot1 wait:400 btn:gear3 btn:back 2 w:2530 left wait:650 s:2400 m pic:feed');
- assert(await p.isVisible('#monitor'),'installed camera must be accessible from outside');
- await step('m j btn:pick1 btn:return pic:report');
- assert(await p.isVisible('[data-do=again]'));
- assert(!await p.isVisible('#monitor'));
- console.log('Camera, outside monitor and return OK');
- await p.reload();await p.click('#solo');
- await step('btn:rack btn:slot0 btn:gear5 btn:back w:2900 turn:0:53 g wait:250 pic:ground');
- assert(await p.isVisible('#reticle.reach'),'must be possible to pick up the open book');
+ await pic('menu');
+ await p.click('#solo');await locked();await pic('yard');
+ assert.equal((await state()).open,'');assert((await state()).me.slots.every(n=>n<0));
+ await press('Escape');await p.waitForSelector('[data-do="controls"]');
+ await pic('settings');
+ await p.click('[data-bind=lamp]');await press('f');
+ assert.equal(await p.locator('.conflict').count(),2);assert.equal((await state()).prefs.keys.lamp,'KeyT');
+ await pic('duplicate');
+ await press('l');assert.equal((await state()).prefs.keys.lamp,'KeyL');
+ await p.click('[data-bind=power]');await p.mouse.click(100,300,{button:'left'});
+ assert.equal(await p.locator('.conflict').count(),2);assert.equal((await state()).prefs.keys.power,'Mouse2');
+ await press('Escape');assert.equal((await state()).open,'settings');
+ await p.click('[data-bind=power]');await p.mouse.click(100,300,{button:'middle'});
+ assert.equal((await state()).prefs.keys.power,'Mouse1');
+ await button('sound');await pic('sound');
+ await p.locator('[name=voice]').press('Home');assert.equal((await state()).voice,0);
+ await button('back');await locked();
+ await press('t');assert((await state()).me.lamp);
+ await press('l');assert(!(await state()).me.lamp);await press('l');
+ await press('c');await advance(220);assert((await state()).me.crouch);await press('c');assert(!(await state()).me.crouch);
+ await press('j');await pic('journal');await press('j');await locked();
+ await p.reload();await p.click('#solo');await locked();
+ assert.equal((await state()).prefs.keys.lamp,'KeyL');
+ assert.equal((await state()).voice,0);
+ await press('Escape');await p.waitForSelector('[data-do="controls"]');await button('controls');await button('reset');await button('back');
+ await locked();
+ console.log('Settings, conflict resolution, persistence, sound, keyboard and crouch OK');
+ await walk(-3.33,9.21);await face(-3.6,8.2,.89);await pic('table');
+ for(const k of [3,2,7,5])await pickup(k);
+ await pic('belt');
+ assert.deepEqual((await state()).me.slots,[3,2,7,5]);
+ await press('1');assert.equal((await state()).me.tool,3);
+ await press('4');assert.equal((await state()).me.tool,5);
+ await p.mouse.wheel(0,100);await p.waitForTimeout(70);assert.equal((await state()).me.tool,3);
+ await walk(0,9.21);await walk(0,3.8);await turn(0);await pic('hall');
+ await press('f');assert((await state()).s.items[3].setup);
+ await press('4');await turn(-.85,-.91);await press('g');await advance(550);await pic('throw');
+ const book=(await state()).s.items[5];
+ assert(!book.setup&&book.state==='floor');await pickup(5);
+ await p.keyboard.down('f');await advance(90);await pic('placement');
+ assert.equal((await state()).s.items[5].state,'hand');
+ await p.keyboard.up('f');
+ assert((await state()).s.items[5].setup);
  await p.keyboard.down('q');await pic('inspect');
- assert(await p.isHidden('#device'),'Q should hide gear while inspecting');
- await p.keyboard.up('q');await step('e wait:150 pic:pickup');
- assert(!await p.isVisible('#reticle.reach'),'book should no longer be on the ground');
- await step('p pic:plan');
- assert((await p.innerText('#sheet')).includes('План станции'));
- assert(await p.locator('#sheet').evaluate(el=>el.scrollHeight<=el.clientHeight&&el.scrollTop===0),'plan fits on a laptop screen');
- console.log('Drop, examine, pick up and map OK');
+ assert(await p.isHidden('#device'));await p.keyboard.up('q');
+ await press('2');await p.mouse.down({button:'right'});await p.mouse.up({button:'right'});await advance(1000);
+ assert((await state()).s.items[2].on);await pic('thermometer');
+ await press('3');await turn(.63,-.69);await p.keyboard.down('f');await advance(160);await pic('cross');
+ assert((await state()).me.preview);assert.equal((await state()).s.items[7].state,'hand');
+ await p.keyboard.up('f');assert.equal((await state()).s.items[7].setup,true);await pic('cross-down');
+ await walk(0,2.2);await face(-1.35,2.2,1.35);
+ if(!(await state()).s.doors[0].to){await press('e');await advance(750)}
+ await walk(-2.55,2.2);await face(-2.55,.69);await pic('locker');
+ await press('e');await advance(600);await pic('wardrobe');assert.equal((await state()).s.cabinets[0].at,1);
+ await walk(-2.55,.69);await turn(Math.PI);
+ const before=(await state()).me;
+ await press('e');await advance(500);await pic('hidden');
+ const after=await state();
+ assert.equal(after.s.cabinets[0].at,0);assert.deepEqual([after.me.x,after.me.z,after.me.yaw],[before.x,before.z,before.yaw]);
+ await hold('w',750);assert((await state()).me.z<1.2);
+ await press('e');await advance(600);await walk(-2.55,2.2);
+ await face(-1.35,2.2,1.35);
+ if(!(await state()).s.doors[0].to){await walk(-3.17,2.2);await face(-1.35,2.2);await press('e');await advance(750)}
+ await walk(0,2.2);await walk(0,6.99);
+ await press('m');await pic('feed');
+ assert(await p.isVisible('#monitor'),'installed camera must be accessible from outside');
+ await press('m');await press('p');await pic('plan');
+ assert(await p.locator('#sheet').evaluate(el=>el.scrollHeight<=el.clientHeight&&el.scrollTop===0));
+ await press('p');await press('j');await button('pick2');await button('return');await pic('result');
+ assert(await p.isVisible('[data-do=again]'));
+ await button('again');await pic('restart');
+ assert.equal((await state()).open,'');assert.equal((await state()).s.entered,false);assert.equal((await state()).me.tool,-1);
+ assert.deepEqual(errors,[]);
+ console.log('Table, four slots, throwing, deployment, cabinet, video feed, exit and solo restart OK');
  await browser.close();process.exit();
-})().catch(e=>{console.error(e.message);process.exit(1)});
+})().catch(e=>{console.error(e.stack);process.exit(1)});

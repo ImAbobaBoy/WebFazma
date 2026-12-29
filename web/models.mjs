@@ -68,7 +68,15 @@ export function makeGear(o,{mesh,block,rect,basic,canvasMat,plaque}){
  const ink=0x141b1d,metal=0x848582,rubber=0x262b2c,brass=0xb48a4a;
  const light=(x,y,z,w,h,d,col)=>{const m=box(x,y,z,w,h,d,col);m.name='led';return m};
  const mode=0x526265;
- if(k===5){
+ if(k===5&&!o.setup){
+  box(0,.046,0,.371,.073,.49,0xceb98a);
+  for(const h of [.014,.088])box(0,h,0,.399,.018,.508,0x5d3527);
+  box(-.17,.102,0,.043,.012,.508,0x42241b);
+  for(let j=-5;j<=5;j++)box(-.193,.103,.042*j,.052,.015,.008,brass);
+  box(.012,.099,-.078,.238,.008,.113,0xe3ce9e);
+  box(.012,.105,-.078,.212,.008,.014,0x93724f);
+  box(.142,.106,0,.018,.012,.517,0x34251c);
+ }else if(k===5){
   box(0,.026,0,.81,.049,.537,0x522d20);
   box(0,.058,0,.781,.025,.507,0xceb98a);
   face(0,.073,0,.78,.505,canvasMat(1024,654,(c,w,h)=>pages(c,w,h,false)));
@@ -102,6 +110,7 @@ export function makeGear(o,{mesh,block,rect,basic,canvasMat,plaque}){
   if(k===0){
    const lights=[0x65ef72,0xa9d747,0xf2d13d,0xf48e30,0xed492d].map((c,j)=>light((j-2)*.034,.149,-.068,.022,.015,.069,c));
    for(let j=0;j<6;j++)box(0,.135,.023+j*.018,.137,.012,.008,ink);
+   for(let j=0;j<5;j++)box((j-2)*.034,.145,-.068,.022,.008,.069,[0x267d4a,0x5c7738,0xc0a63e,0x9d552b,0x873632][j]);
    root.userData.update=(s,item,fail)=>lights.forEach((m,j)=>m.visible=item.on&&!fail&&j<(item.level||1));
   }else{
    const lcd=face(0,.147,-.067,.154,.073,canvasMat(216,88,c=>{}));lcd.name='led';
@@ -156,9 +165,19 @@ export function makeGear(o,{mesh,block,rect,basic,canvasMat,plaque}){
   const bulb=light(0,.178,0,.054,.021,.052,0x52ed8a);
   root.userData.update=(s,item,fail)=>bulb.visible=mat.visible=item.setup&&item.on&&!fail;
  }else if(k===7){
-  box(0,.041,0,.087,.063,.617,0x704830);box(0,.077,0,.053,.019,.579,brass);
-  for(const x of [-1,1])box(x*.113,.064,-.099,.213,.072,.089,brass).name=x>0?'plus':'minus';
-  cylinder(0,.106,-.099,.037,.021,0xd5b16a);
+  const wood=0x5d3823;
+  box(0,.038,0,.091,.065,.601,wood);box(0,.075,0,.049,.015,.575,brass);
+  box(0,.04,-.11,.434,.062,.092,wood);
+  for(const x of [-1,1]){
+   box(x*.123,.077,-.11,.18,.019,.052,brass).name=x>0?'plus':'minus';
+   box(x*.207,.063,-.11,.027,.072,.113,brass);
+   cylinder(x*.204,.102,-.11,.012,.011,0x35261b);
+  }
+  for(const z of [-.282,.282])box(0,.061,z,.107,.068,.025,brass);
+  cylinder(0,.1,-.11,.058,.035,0x684d2f);
+  cylinder(0,.123,-.11,.044,.014,0xd3ac68);
+  cylinder(0,.136,-.11,.027,.013,0x704022);
+  for(let i=0;i<6;i++)box(0,.077,.112+i*.017,.097,.012,.009,0x36251b);
  }else if(k===8){
   for(let i=-4;i<5;i++){
    const twig=box(i*.013,.056+.01*(i%3),i*.008,.028,.034,.34+Math.abs(i)*.019,i%2?0x897040:0x5c6239);
@@ -260,10 +279,15 @@ export function detailStation({parent,box,cyl,mesh,block,rect,basic,canvasMat,pl
    }
    box(x,.926,front-.22,1.14,.99,.3,steel);panel(x,.985,front-.124,1.05,.86);
    hazard(x,.25,front+.017,w*.964);
-   plaque(parent,x,1.518,front-.05,.95,.247,'ГТ   /   0'+machine,0,'#2d3634','#dfce92');
+   box(x,1.493,front-.116,1.018,.323,.114,steel);
+   plaque(parent,x,1.518,front-.041,.95,.247,'ГТ   /   0'+machine,0,'#2d3634','#dfce92');
   }
   if(kind==='console'||kind==='radio'){
    box(x,.951,z,w,1.9,d,dark);box(x,1.941,z,w+.038,.074,d+.03,steel);
+   if(kind==='console'){
+    box(x,2.1,front-.117,1.87,.39,.173,steel);
+    plaque(parent,x,2.1,front-.01,1.782,.26,x<3?'ГЕНЕРАТОР   I':'ГЕНЕРАТОР   II');
+   }
    const count=kind==='console'?3:2;
    for(let j=0;j<count;j++){
     const px=x+w*((j+.5)/count-.5);
@@ -339,17 +363,12 @@ export function detailStation({parent,box,cyl,mesh,block,rect,basic,canvasMat,pl
  plaque(parent,6.845,2.75,.4,1.62,.26,'В   ГАЛЕРЕЮ',-PI/2);
  plaque(parent,9.64,2.75,-3.35,1.47,.26,'СТОЛОВАЯ',-PI/2);
  plaque(parent,-4.85,2.762,-14.421,1.87,.28,'АНАЛИЗ   ВОДЫ');
- for(const x of [1.18,7.05]){
-  box(x,1.661,-17.69,2.5,2.11,.105,0x273b3b);
-  panel(x,1.45,-17.59,2.14,1.17);
-  plaque(parent,x,2.305,-17.612,1.782,.26,x<3?'ГЕНЕРАТОР   I':'ГЕНЕРАТОР   II');
- }
  for(const x of [-12.7,-10.16])pipe(x,2.73,-6.4,.112,12.28,rust);
  for(const z of [-2,-4,-6,-8,-10,-12])cross(-11.31,2.88,z,.146,6.69,dark);
  // Workshop tool board, with silhouettes of the missing tools.
- box(4.111,1.651,-1.827,3.68,1.103,.091,0x55452f);
+ box(3.622,1.651,-1.827,2.84,1.103,.091,0x55452f);
  for(let j=0;j<11;j++){
-  const x=2.61+j*.299;
+  const x=2.412+j*.241;
   box(x,1.68,-1.737,.039,.41+rnd()*.38,.048,j%3?0x7e7765:rust);
   box(x,1.93,-1.722,j%2?.166:.099,.068,.071,steel);
  }

@@ -4,7 +4,7 @@ const url=remote||'http://127.0.0.1:18787';
 if(!remote){process.env.PORT='18787';require('./server.cjs')}
 const errors=[];
 (async()=>{
- const browser=await chromium.launch({channel:'msedge',headless:true,args:[...(process.argv.includes('--direct')?['--no-proxy-server']:[]),'--disable-background-networking','--enable-unsafe-swiftshader','--use-angle=swiftshader','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
+ const browser=await chromium.launch({channel:'msedge',headless:true,args:[...(process.argv.includes('--direct')?['--no-proxy-server']:[]),'--disable-background-networking','--enable-gpu','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
  try{
   const netOnly=process.argv.includes('net');
   const context=await browser.newContext({viewport:{width:1080,height:710},deviceScaleFactor:netOnly?.32:.6});
@@ -29,6 +29,17 @@ const errors=[];
      if(this.buffer?.length===512)window.voicePackets++;
      return start.apply(this,args);
     };
+    // Observe normal outgoing state to stop holding a key when the player
+    // reaches the corner, regardless of browser or GPU speed.
+    for(const ctor of [WebSocket,window.RTCDataChannel]){
+     if(!ctor)continue;
+     const send=ctor.prototype.send;
+     ctor.prototype.send=function(data){
+      const packet=JSON.parse(data),s=packet.k==='relay'?packet.data?.s:packet.s;
+      if(s?.players)window.hostPosition=Object.values(s.players).find(p=>p.name==='Май');
+      return send.apply(this,arguments);
+     };
+    }
     if(relay){window.RTCPeerConnection=undefined;return}
     const PC=window.RTCPeerConnection;
     window.pcs=[];window.RTCPeerConnection=class extends PC{constructor(config){super(config);window.pcs.push(this)}};
@@ -44,11 +55,12 @@ const errors=[];
   if(!netOnly){await a.waitForTimeout(850);await pic('menu')}
   if(process.argv.includes('menu'))return;
   if(!process.argv.includes('net')){
-  await a.click('#solo');await a.click('[data-do=back]');await a.waitForTimeout(900);await pic('yard');
+  await a.click('#solo');await a.waitForTimeout(900);await pic('yard');
   await a.keyboard.press('j');assert(await a.isDisabled('[data-do=return]'));await a.keyboard.press('j');
-  await a.keyboard.down('w');await a.waitForTimeout(3500);await a.keyboard.up('w');await pic('hall');
+  await a.keyboard.down('d');await a.waitForTimeout(2100);await a.keyboard.up('d');
+  await a.keyboard.down('w');await a.waitForTimeout(4550);await a.keyboard.up('w');await pic('hall');
   await a.keyboard.down('s');await a.waitForTimeout(4400);await a.keyboard.up('s');
-  await a.keyboard.press('b');await a.click('[data-do="gear4"]');await a.click('[data-do="back"]');
+  await a.keyboard.press('Escape');await a.click('[data-do="sound"]');await a.click('[data-do="back"]');
   await a.keyboard.press('Tab');await a.click('[data-do="pick2"]');await pic('book');
   await a.click('[data-do="return"]');await a.waitForSelector('[data-do="again"]');console.log('solo result ok');
   await a.reload();}
@@ -60,7 +72,7 @@ const errors=[];
   if(!relay)await a.waitForFunction(()=>document.querySelector('#crew').innerText.includes('P2P'),null,{timeout:22000});
   console.log('lobby',await a.innerText('#crew'),await b.innerText('#crew'));
   await a.click('#begin');await b.waitForSelector('#device');
-  for(const p of [a,b])await p.click('[data-do=back]');
+  for(const p of [a,b])assert(await p.isHidden('#modal'));
   await a.keyboard.down('v');await b.keyboard.down('r');await a.waitForTimeout(2300);
   for(const p of [a,b]){
    const packets=await p.evaluate(async relay=>{
@@ -75,8 +87,17 @@ const errors=[];
   await b.click('[data-do=pick3]');await b.click('[data-do=back]');await a.waitForTimeout(800);
   await a.keyboard.press('j');assert((await a.innerText('#sheet')).includes('Июнь · 100% · Ревенант'));
   assert(await a.isDisabled('[data-do=return]'));await a.keyboard.press('j');
-  await a.keyboard.down('w');await a.waitForTimeout(3950);await a.keyboard.up('w');
-  await a.keyboard.down('s');await a.waitForTimeout(5300);await a.keyboard.up('s');
+  async function drive(key,arrived){
+   await a.keyboard.down(key);
+   try{await a.waitForFunction(arrived,null,{timeout:8500,polling:30})}
+   finally{
+    await a.keyboard.up(key);
+    console.log(key,await a.evaluate(()=>{const q=window.hostPosition;return q?[q.x,q.z,q.yaw]:null}));
+   }
+  }
+  await drive('d',()=>window.hostPosition?.x>-.95);
+  await drive('w',()=>window.hostPosition?.z<3.96);
+  await drive('s',()=>window.hostPosition?.z>6.27);
   await a.keyboard.press('j');
   await a.click('[data-do=return]');await b.waitForSelector('[data-do=exit]');assert((await b.innerText('#sheet')).includes('Ревенант'));
   await a.click('[data-do=again]');await b.waitForSelector('#crew');

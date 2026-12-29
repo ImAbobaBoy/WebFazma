@@ -4,7 +4,7 @@ const {readFile} = require('fs');
 const {randomBytes} = require('crypto');
 const {WebSocketServer,WebSocket} = require('ws');
 const files={'/':'text/html','/ui.css':'text/css','/vendor/three.js':'text/javascript','/vendor/LICENSE.txt':'text/plain'};
-for(const name of ['app','world','radio','logic','link','instruments','station','models']) files['/'+name+'.mjs']='text/javascript';
+for(const name of ['app','world','radio','logic','link','instruments','station','models','controls','motion']) files['/'+name+'.mjs']='text/javascript';
 const srv=createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -45,6 +45,8 @@ wss.on('connection',s=>{
     let r=s.room;
     if(!r){
       if(m.k!=='join')return;
+      // Older clients have three slots and no movement acknowledgements.
+      if(m.protocol!==2){send(s,{k:'error',message:'Версия игры изменилась. Обнови страницу.'});return s.close()}
       s.user=String(m.name||'Гость').replace(/[<>\x00-\x1F]/g,'').trim().slice(0,18)||'Гость';
       if(m.code){
         r=rooms.get(m.code);

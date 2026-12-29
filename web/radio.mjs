@@ -1,13 +1,42 @@
 import {clamp,dist,acoustic} from './logic.mjs';
 export class Radio{
+ volume(prefs){
+  this.prefs=prefs;
+  if(!this.ctx)return;
+  const now=this.ctx.currentTime;
+  this.master.gain.setTargetAtTime(.62*prefs.master/100,now,.018);
+  this.gain.gain.setTargetAtTime(prefs.effects/100,now,.018);
+  this.ambience.gain.setTargetAtTime(prefs.ambience/100,now,.045);
+ }
+ environment(indoors){
+  if(!this.ctx||this.indoors===indoors)return;
+  this.indoors=indoors;
+  this.distance.gain.setTargetAtTime(indoors?.17:1,this.ctx.currentTime,.51);
+ }
  start(){
   if(this.ctx){this.ctx.resume();return}
   const a=this.ctx=new AudioContext();
-  this.gain=a.createGain();this.gain.gain.value=.62;this.gain.connect(a.destination);
+  const bus=(output,level=0)=>{
+   const node=a.createGain();node.gain.value=level;node.connect(output);return node;
+  };
+  this.master=bus(a.destination);this.gain=bus(this.master);
+  this.ambience=bus(this.master);this.distance=bus(this.ambience,1);
+  this.volume(this.prefs??{master:85,effects:90,ambience:55});
   this.noise=a.createBuffer(1,a.sampleRate*4,a.sampleRate);
   const data=this.noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
-  this.wind=this.source(0,0,1,.14,0,true,390);
-  this.source(39,0,1,.038,0,true);this.source(39.28,0,1,.027,0,true);
+  // Independent, slowly rising and falling washes of water. No continuous tone.
+  for(const [pan,cut,depth,speed] of [[-.58,245,.096,.117],[.43,420,.058,.164],[.07,1020,.016,.229]]){
+   const waves=a.createBufferSource(),filter=a.createBiquadFilter(),stereo=a.createStereoPanner();
+   waves.buffer=this.noise;waves.loop=true;waves.playbackRate.value=.75+speed;
+   filter.type='lowpass';filter.frequency.value=cut;filter.Q.value=-3;
+   stereo.pan.value=pan;stereo.connect(this.distance);
+   const env=bus(stereo,depth*.62);
+   const lfo=a.createOscillator(),breath=a.createOscillator();
+   lfo.frequency.value=speed;breath.frequency.value=speed*.36;
+   lfo.connect(bus(env.gain,depth*.36));breath.connect(bus(env.gain,depth*.24));
+   waves.connect(filter);filter.connect(env);
+   waves.start(0,speed*7);lfo.start();breath.start();
+  }
  }
  source(freq,delay,length,volume,pan,loop=false,filter=1000,end=0){
   const a=this.ctx;if(!a)return;
