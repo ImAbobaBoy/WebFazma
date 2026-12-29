@@ -73,7 +73,10 @@ def nodes(obj):
             l=me.loops[i]
             p=me.vertices[l.vertex_index].co
             u,v=uv[i].uv
-            packed=(*p,*l.normal,u,1-v,*l.tangent,l.bitangent_sign)
+            # At the silhouette of a projected casting MikkTSpace can
+            # return a null tangent. Supply a unit basis on that loop.
+            tangent=l.tangent if l.tangent.length_squared>.9 else l.normal.orthogonal().normalized()
+            packed=(*p,*l.normal,u,1-v,*tangent,l.bitangent_sign or 1.)
             idx.append(verts.setdefault(packed,len(verts)))
     data=np.array(list(verts),np.float32)
     for start in [3,8]:

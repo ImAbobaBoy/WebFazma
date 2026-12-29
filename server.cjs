@@ -6,7 +6,7 @@ const {WebSocketServer,WebSocket} = require('ws');
 const files={'/':'text/html','/ui.css':'text/css','/vendor/three.js':'text/javascript','/vendor/LICENSE.txt':'text/plain'};
 for(const name of ['app','world','radio','logic','link','instruments','station','models','controls','motion','emf','grip']) files['/'+name+'.mjs']='text/javascript';
 const models=new Map();
-for(const name of ['emf-05','ir-550']){
+for(const name of ['emf-05','ir-550','vesper']){
 const path='/assets/'+name+'.glb';
 const emf=readFileSync(__dirname+'/web'+path);
 const modelTag='"'+createHash('sha256').update(emf).digest('hex')+'"';

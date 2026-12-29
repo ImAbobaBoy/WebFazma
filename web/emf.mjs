@@ -1,12 +1,11 @@
 import * as T from './vendor/three.js';
 
-// Reader for our two authored, non-interleaved glTF scenes. Each scene uses
-// the same vertex streams for the case, the five lenses and the power key.
-// Joining their index buffers allows all seven pieces to draw in one call.
+// Authored near and distant glTF scenes. Each scene shares vertex streams
+// across materials so an instrument can draw in one call.
 export async function decodeMeter(bytes){
  const file=new DataView(bytes);
  if(file.getUint32(0,true)!==0x46546c67||file.getUint32(4,true)!==2||file.getUint32(8,true)!==bytes.byteLength)
-  throw new Error('Invalid EMF-05 glTF');
+  throw new Error('Invalid equipment glTF');
  const length=file.getUint32(12,true),offset=28+length;
  const data=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,length)));
  function slice(index){
@@ -55,6 +54,7 @@ const vertexShader=`
  attribute vec4 tangent;
  attribute float channel;
  uniform float press;
+ uniform float level;
  varying vec2 coord;
  varying vec3 localPos,viewPos,viewNormal;
  varying vec4 viewTangent;
@@ -63,6 +63,17 @@ const vertexShader=`
   part=channel;
   coord=uv;
   localPos=position;
+  #ifdef VESPER
+  coord.x+=(2.-level)/3.;
+  // The scorched frame cracks and curls. Keep the casting rigid.
+  float tip=max(abs(position.x)-.0368,max(position.y-.0678,-position.y-.059));
+  float burn=level<.5?1.:level<1.5?smoothstep(-.005,.005,tip):0.;
+  if(channel<.5){
+   float split=sin(position.y*881.+position.x*912.)*sin(position.x*527.-position.y*433.);
+   localPos.z+=burn*(.00048*split-.00065);
+   localPos.xy+=burn*vec2(.00039*split,.00021*sin(position.x*661.));
+  }
+  #endif
   localPos.z-=step(5.5,channel)*press*.00167;
   vec4 v=modelViewMatrix*vec4(localPos,1.);
   viewPos=v.xyz;
@@ -113,7 +124,12 @@ const fragmentShader=`
   vec3 refl=sky+soft*vec3(2.4,2.25,2.1)+edge*vec3(1.47,1.79,2.14)+upper*vec3(2.9,2.62,2.26)+small*vec3(1.45);
   vec3 ambient=vec3(.274,.285,.32)+.86*sat(dot(key,N))*vec3(1.,.945,.862)+.23*max(N.x,0.)*vec3(.72,.86,1.);
   vec3 c=(A*ambient*(1.-metal*.92)+F*refl)*illumination*ao;
-  #ifdef IR
+  #ifdef VESPER
+  // Keep the detail of the casting under the flashlight at arm's length.
+  c+=A*metal*illumination*ao*(.065+.135*sat(dot(key,N)));
+  c*=1.-.24*metal;
+  c/=1.+.66*c;
+  #elif defined(IR)
   if(part>.5&&part<1.5&&level>-900.){
    vec2 st=(localPos.xy-vec2(0.,.0524))/.0316+.5;
    vec3 panel=texture2D(lcd,st).rgb;
@@ -185,8 +201,9 @@ export function meterMesh(asset,detail=0){
   level:{value:0},press:{value:0}
  }});
  if(asset.ir){m.defines={IR:1};screen(m)}
+ if(asset.cross)m.defines={VESPER:1};
  const meter=new T.Mesh(asset.geometry[detail],m);
- meter.name=asset.ir?'IR-550':'EMF-05';
+ meter.name=asset.cross?'Vesper':asset.ir?'IR-550':'EMF-05';
  return meter;
 }
 const pose=-Math.PI*.5+.068;
@@ -205,9 +222,9 @@ function standHeight(geometry){
 }
 // A soft footprint follows the shoulder and the taper. It stays on the
 // receiving surface and is disabled in flight.
-function softContact(ir){
- const mesh=new T.Mesh(ir?new T.PlaneGeometry(.54,.42):new T.PlaneGeometry(.325,.555),new T.ShaderMaterial({
-  defines:ir?{IR:1}:{},
+function softContact(ir,cross){
+ const mesh=new T.Mesh(cross?new T.PlaneGeometry(.52,.74):ir?new T.PlaneGeometry(.54,.42):new T.PlaneGeometry(.325,.555),new T.ShaderMaterial({
+  defines:cross?{VESPER:1}:ir?{IR:1}:{},
   depthWrite:false,transparent:true,
   vertexShader:`
    varying vec2 at;
@@ -221,7 +238,11 @@ function softContact(ir){
     return length(max(d,0.))+min(max(d.x,d.y),0.)-.026;
    }
    void main(){
-    #ifdef IR
+    #ifdef VESPER
+    vec2 p=at-vec2(0.,.132);
+    float d=min(rounded(p,vec2(.182,.033)),rounded(at,vec2(.033,.295)));
+    d=min(d,min(length(vec2(abs(p.x)-.146,p.y)),length(vec2(at.x,abs(at.y)-.258)))-.044);
+    #elif defined(IR)
     vec2 p=mat2(.9928,.1197,-.1197,.9928)*at;
     float d=min(rounded(p-vec2(-.109,.007),vec2(.068,.108)),
                 rounded(p-vec2(.064,-.048),vec2(.114,.042)));
@@ -238,25 +259,25 @@ function softContact(ir){
  mesh.rotation.x=-Math.PI*.5;mesh.name='emf-contact';
  return mesh;
 }
-async function loadAsset(ir){
- const address=new URL(ir?'./assets/ir-550.glb':'./assets/emf-05.glb',import.meta.url);
+async function loadAsset(name){
+ const address=new URL('./assets/'+name+'.glb',import.meta.url);
  const res=await fetch(address);
  if(!res.ok)throw Error(address.pathname+' '+res.status);
  return decodeMeter(await res.arrayBuffer());
 }
 export class MeterKit{
- constructor(ir=false){
-  this.ir=ir;
+ constructor(name='emf-05'){
+  const ir=this.ir=name==='ir-550',cross=this.cross=name==='vesper';
   this.scene=new T.Scene();
   this.camera=new T.PerspectiveCamera(33,1,.04,1.4);
-  this.ready=loadAsset(ir).catch(()=>loadAsset(ir)).then(asset=>{
-   asset.ir=ir;this.asset=asset;this.hand=meterMesh(asset);
-   this.hand.add(makeGrip(this.hand.material.uniforms.illumination,asset.maps[2],ir));
+  this.ready=loadAsset(name).catch(()=>loadAsset(name)).then(asset=>{
+   asset.ir=ir;asset.cross=cross;this.asset=asset;this.hand=meterMesh(asset);
+   this.hand.add(makeGrip(this.hand.material.uniforms.illumination,asset.maps[2],ir,cross));
    this.scene.add(this.hand);
-   this.height=ir?.0474:standHeight(asset.geometry[0]);
-   this.contact=softContact(ir);
+   this.height=cross?.0205:ir?.0474:standHeight(asset.geometry[0]);
+   this.contact=softContact(ir,cross);
    return true;
-  }).catch(err=>{console.warn(ir?'IR-550':'EMF-05',err);return false});
+  }).catch(err=>{console.warn(name,err);return false});
  }
  prop(){
   const m=meterMesh(this.asset,1);
@@ -274,6 +295,13 @@ export class MeterKit{
   shadow.position.y=ground+.0006;
   const close=distance<(zoom?2.36:1.28);
   m.geometry=this.asset.geometry[close?0:1];
+  if(this.cross){
+   m.scale.setScalar(3.43);
+   m.rotation.x=-Math.PI*.5;
+   m.position.y=this.height+ground+(item.charges<2?.0036:0);
+   m.material.uniforms.level.value=item.charges;
+   return;
+  }
   if(this.ir){
    // The narrower grip and the shoulder both touch the table at this roll.
    m.scale.setScalar(2.42);
@@ -288,15 +316,16 @@ export class MeterKit{
   m.material.uniforms.level.value=item.on&&!fail?item.level||1:0;
  }
  carried(body,emf,crouch){
-  const key=this.ir?'ir':'emitter';
+  const key=this.cross?'cross':this.ir?'ir':'emitter';
   let group=body.userData[key];
   if(group)group.visible=false;
-  if((this.ir?emf===null:emf<0)||!this.asset)return;
+  if((this.ir||this.cross?emf===null:emf<0)||!this.asset)return;
   if(!group){
    group=body.userData[key]=this.prop();
    body.add(group);
    group.position.set(-.31,1.345,.677);
    group.rotation.set(-.54,Math.PI,.05,'YXZ');
+   if(this.cross){group.rotation.x=-.19;group.position.y+=.078}
    group.scale.setScalar(1.63);
   }
   group.scale.y=1.63/(crouch ? .7 : 1);
@@ -306,7 +335,7 @@ export class MeterKit{
   body.userData.arms[0].rotation.x=-1.35;
  }
  draw(renderer,aspect,p,now,dt,level,power,brightness){
-  if((this.ir?level===null:level<0)||!this.hand){this.active=false;return}
+  if((this.ir||this.cross?level===null:level<0)||!this.hand){this.active=false;return}
   const camera=this.camera,m=this.hand,u=m.material.uniforms;
   if(!this.active){
    this.yaw=p.yaw;this.pitch=p.pitch;this.sway=0;this.bob=0;this.lean=0;
@@ -328,6 +357,11 @@ export class MeterKit{
   const beat=Math.sin(now*1.73),walk=this.bob*Math.sin(now*11);
   m.rotation.set(-.255+this.lean+walk*.013,.306+this.sway+.017*beat,.122+this.sway*.27+.009*beat+this.bob*.021*Math.sin(now*5.5),'ZXY');
   m.position.set(this.sway*.026+.00081*beat,this.lean*.027+walk*.0016+.00088*beat,-.42/amp);
+  if(this.cross){
+   m.rotation.set(-.07+this.lean+walk*.009,-.205+this.sway,.121+this.sway*.29+.009*beat,'ZXY');
+   m.position.y+=.031;
+   m.position.x-=.006;
+  }
   if(this.ir){
    m.rotation.y=.454+this.sway*.75;
    m.rotation.x=.114+this.lean+walk*.009;

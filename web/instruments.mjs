@@ -1,8 +1,8 @@
-import {reading,powered,hand,interference} from './logic.mjs';
+import {reading,powered,interference} from './logic.mjs';
 const displays=new WeakMap();
 export function device(canvas,s,p,time){
  const smoking=p.smoke>s.t,tool=p.dead?-1:smoking?8:p.tool;
- if(tool===0||tool===2)return; // The meter is drawn in the 3D view.
+ if(tool===0||tool===2||tool===7)return; // Drawn in WebGL.
  const {temp}=reading(s,p),active=powered(s,p);
  const failed=active&&interference(s,p),on=active&&!failed;
  // Sway moves the composited layer. Only the digits, lights, charges,
@@ -11,7 +11,7 @@ export function device(canvas,s,p,time){
   const x=Math.sin(time*1.7)*3,y=p.walk?Math.sin(time*11)*7:x;
   canvas.style.transform='translate3d('+x*100/460+'%,'+y*100/390+'%,0)';
  }
- const value=tool===2&&on?temp.toFixed(1):tool===7?hand(s,p)?.charges:tool===4&&p.answer>s.t;
+ const value=tool===2&&on?temp.toFixed(1):tool===4&&p.answer>s.t;
  const old=displays.get(canvas);
  if(!smoking&&!(tool===4&&p.radio>s.t)&&old&&old.tool===tool&&old.on===on&&old.failed===failed&&old.value===value)return;
  if(smoking||tool===4&&p.radio>s.t)displays.delete(canvas);
@@ -35,33 +35,6 @@ export function device(canvas,s,p,time){
   for(let j=-3;j<4;j++){rect(j*8,-8+Math.abs(j)*8,7,239,2,'#6c4931','#342417');rect(j*8,36,7,140,1,'#96765d')}
   for(let j=0;j<12;j++)rect(-28,56+j*4,62,4,1,'#664b30','#302212');
   if(p.smoke>s.t)for(let j=0;j<25;j++){let f=(time*.7+j/25)%1;c.fillStyle='rgba(204,206,187,'+(.13*(1-f))+')';c.beginPath();c.arc(Math.sin(f*11+time)*f*74,-f*218,12+f*30,0,7);c.fill();rect(-21,0,47,5,2,'#ee6931')}
- }else if(tool===7){
-  const worn=grad(-24,48,['#312016','#785033','#97704a','#53331e','#251911']);
-  const gold=grad(-23,46,['#775231','#e5bd75','#a37439','#714b29']);
-  const stud=(x,y,r,fill,edge)=>{
-   c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=fill;c.fill();
-   if(edge){c.strokeStyle=edge;c.lineWidth=1.6;c.stroke()}
-  };
-  const charges=hand(s,p).charges;
-  rect(-22,-67,44,392,4,worn,'#321d10');
-  rect(-124,19,248,48,4,'#392415','#180f08');
-  rect(-122,17,244,42,3,'#694127','#9a7045');
-  rect(-12,-59,24,258,1,gold,'#553420');
-  for(let i=0;i<2;i++){
-   const dir=i?1:-1,alive=i<charges;
-   const metal=alive?'#c29756':'#2f211a';
-   rect(i?11:-117,25,106,26,2,metal,alive?'#f0c77e':'#170f09');
-   rect(i?18:-104,32,86,11,1,alive?'#885a2c':'#100c09');
-   rect(i?106:-123,13,17,50,2,metal,alive?'#edc782':'#1c130e');
-   for(const y of [23,51])stud(dir*114,y,3,'#553824','#a67e48');
-   for(let j=0;j<4;j++)stud(dir*(40+18*j),37,2.4,metal);
-   if(!alive)for(let n=0;n<24;n++)stud(dir*(22+(n*21)%83),23+n*19%34,1+n%4,'#100c099e');
-  }
-  rect(-26,-65,52,15,2,gold,'#d7ad64');
-  for(const [r,color,edge] of [[31,'#412815','#bf9a5c'],[26,gold,'#201711'],[21,'#79512b','#f4c278'],[15,'#31221a','#21190f']])stud(0,38,r,color,edge);
-  for(let i=0;i<12;i++)stud(23*Math.sin(i*Math.PI/6),38+23*Math.cos(i*Math.PI/6),1.7,'#3b271a');
-  for(const y of [0,38,86,122,158])stud(0,y,y===38?9:4,charges?'#d9b677':'#291b13','#4c321e');
-  for(let j=0;j<12;j++)rect(-23,174+j*6,48,6,2,'#433323','#211914');
  }else if(tool===5){
   rect(-108,0,211,290,6,'#34241c','#8f6d4c');rect(-90,11,184,269,3,'#74533c','#321e19');rect(-74,28,152,233,1,'#493627','#bb9961');
   label('БЛОКНОТ',2,97,18,'#c2a275');label('№ 04',2,123,15,'#c2a275');label('✧',2,173,40,'#bba278');

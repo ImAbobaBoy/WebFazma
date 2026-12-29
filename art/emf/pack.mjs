@@ -1,4 +1,4 @@
-// Compile a small, standard glTF 2.0 with two scenes and one material per lamp.
+// Compile a compact glTF 2.0 with near and distant scenes sharing the maps.
 // Only the authoring machine needs meshoptimizer and the Khronos validator.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,8 +8,9 @@ import {MeshoptSimplifier as simplify,MeshoptEncoder as encoder} from 'meshoptim
 import validator from 'gltf-validator';
 
 const ir=process.argv.includes('--ir');
-const dir=path.resolve(path.dirname(fileURLToPath(import.meta.url)),ir?'../ir':'.');
-const file=fs.readFileSync(path.join(dir,ir?'IR-550.glb':'EMF-05.glb'));
+const cross=process.argv.includes('--cross');
+const dir=path.resolve(path.dirname(fileURLToPath(import.meta.url)),cross?'../cross':ir?'../ir':'.');
+const file=fs.readFileSync(path.join(dir,cross?'Vesper.glb':ir?'IR-550.glb':'EMF-05.glb'));
 const end=20+file.readUInt32LE(12);
 const src=JSON.parse(file.subarray(20,end));
 const bin=file.byteOffset+end+8;
@@ -29,7 +30,7 @@ await check(file,'Source');
 await Promise.all([simplify.ready,encoder.ready]);
 const g={asset:src.asset,scene:0,materials:src.materials,textures:src.textures,samplers:src.samplers,
  scenes:[],images:[],nodes:[],meshes:[],accessors:[],bufferViews:[]};
-if(!ir)g.materials.push({...src.materials[0],name:'Power cap',extras:{channel:6}});
+if(!ir&&!cross)g.materials.push({...src.materials[0],name:'Power cap',extras:{channel:6}});
 let size=0;
 const chunks=[];
 function append(a,kind){
@@ -47,7 +48,7 @@ function stream(a,type,extra={}){
 }
 for(const name of ['albedo','orm','normal']){
  const image=fs.readFileSync(path.join(dir,'build',name+'.jpg'));
- g.images.push({mimeType:'image/jpeg',name:(ir?'IR ':'EMF ')+name,bufferView:append(image)});
+ g.images.push({mimeType:'image/jpeg',name:(cross?'Vesper ':ir?'IR ':'EMF ')+name,bufferView:append(image)});
 }
 function detail(far){
  const inputs={POSITION:[],NORMAL:[],TEXCOORD_0:[],TANGENT:[]};
@@ -55,13 +56,15 @@ function detail(far){
  let peak=0;
  for(const {mesh,name} of src.nodes){
   const n=name.slice(0,2);
+  if(cross&&far&&(name.startsWith('Palmettes')||name.startsWith('Pin')))continue;
   if(far&&(n==='17'||name.startsWith('02.1')))continue;
   const {attributes,indices,material}=src.meshes[mesh].primitives[0];
   const idx=Uint32Array.from(read(indices)),a=Object.fromEntries(Object.entries(attributes).map(([k,v])=>[k,read(v)]));
   const pos=a.POSITION,norm=a.NORMAL,tex=a.TEXCOORD_0,count=pos.length/3,aux=new Float32Array(count*5);
   for(let i=0;i<count;i++)aux.set([norm[3*i],norm[3*i+1],norm[3*i+2],tex[2*i],tex[2*i+1]],5*i);
   const machined=['11','13','15','08'].includes(n);
-  const ratio=ir?(far?.14:material?.75:.54):far?(material ? .09 : machined ? .185 : .112):(material ? .33 : machined ? .55 : .39);
+  const ratio=cross?(far?(material?.065:.128):(material?.34:.41)):
+   ir?(far?.14:material?.75:.54):far?(material ? .09 : machined ? .185 : .112):(material ? .33 : machined ? .55 : .39);
   const tris=Math.max(far?16:36,Math.floor(idx.length/3*ratio));
   const [optimized,error]=simplify.simplifyWithAttributes(idx,pos,3,aux,5,[.41,.41,.41,1.15,1.15],
    null,3*tris,far?.28:.06,['PreserveFolds']);
@@ -117,5 +120,5 @@ const result=Buffer.concat([header,json,payload,binary]);
 await check(result,'Game');
 const out=path.join(dir,'../../web/assets');
 fs.mkdirSync(out,{recursive:true});
-fs.writeFileSync(path.join(out,ir?'ir-550.glb':'emf-05.glb'),result);
+fs.writeFileSync(path.join(out,cross?'vesper.glb':ir?'ir-550.glb':'emf-05.glb'),result);
 console.log(result.length,'bytes');

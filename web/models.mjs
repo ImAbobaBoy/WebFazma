@@ -158,20 +158,7 @@ export function makeGear(o,{mesh,block,rect,basic,canvasMat,plaque}){
   const mat=face(0,.019,0,4.6,4.6,dots);mat.name='led';
   const bulb=light(0,.178,0,.054,.021,.052,0x52ed8a);
   root.userData.update=(s,item,fail)=>bulb.visible=mat.visible=item.setup&&item.on&&!fail;
- }else if(k===7){
-  const wood=0x5d3823;
-  box(0,.038,0,.091,.065,.601,wood);box(0,.075,0,.049,.015,.575,brass);
-  box(0,.04,-.11,.434,.062,.092,wood);
-  for(const x of [-1,1]){
-   box(x*.123,.077,-.11,.18,.019,.052,brass).name=x>0?'plus':'minus';
-   box(x*.207,.063,-.11,.027,.072,.113,brass);
-   cylinder(x*.204,.102,-.11,.012,.011,0x35261b);
-  }
-  for(const z of [-.282,.282])box(0,.061,z,.107,.068,.025,brass);
-  cylinder(0,.1,-.11,.058,.035,0x684d2f);
-  cylinder(0,.123,-.11,.044,.014,0xd3ac68);
-  cylinder(0,.136,-.11,.027,.013,0x704022);
-  for(let i=0;i<6;i++)box(0,.077,.112+i*.017,.097,.012,.009,0x36251b);
+
  }else if(k===8){
   for(let i=-4;i<5;i++){
    const twig=box(i*.013,.056+.01*(i%3),i*.008,.028,.034,.34+Math.abs(i)*.019,i%2?0x897040:0x5c6239);

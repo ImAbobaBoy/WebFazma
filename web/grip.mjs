@@ -3,7 +3,7 @@ import * as T from './vendor/three.js';
 // Only the portion of the operator's right glove inside the view frustum.
 // Sections follow the asymmetric flexed joints in the meter's local mm space.
 // Width, depth and the pressure creases vary independently along each digit.
-export function makeGrip(light,fibre,ir=false){
+export function makeGrip(light,fibre,ir=false,cross=false){
  const vertices=[],st=[],ids=[],ambient=[];
  const axis=new T.Vector3(),side=new T.Vector3(),upper=new T.Vector3();
  const ringSize=28,tau=2*Math.PI;
@@ -37,7 +37,25 @@ export function makeGrip(light,fibre,ir=false){
    }
   }
  }
- if(ir){
+ if(cross){
+  // Pinch below the feet. The narrow stem rests between the thumb pad
+  // and the first finger, leaving both horizontal ends visible.
+  pad([
+   [44,-106,19,30,27],[36,-86,16,30,26],[28,-73,14,24,20],
+   [23,-64,12,17,14],[16,-57,11,13,11.8],[10,-53,11,11.7,10.5],
+   [3,-50,11,10.1,10],[-2,-49,10.8,8.4,8.6],
+   [-5,-48,10.7,6,6.7],[-7,-47,10.7,3,3.8],[-7.6,-47,10.7,.1,.1]
+  ],[.12,.02,1],88,61,true);
+  for(let i=0;i<3;i++){
+   const y=-42-i*19;
+   pad([
+    [35,y-30,-6,19,15],[24,y-15,-13,15,12],[12,y-7,-16,11,10.6],
+    [0,y-3,-15,10.4,10.2],[-10,y,-13,9.8,9.4],[-16,y,-9,9.4,8.5],
+    [-19,y-1,-3,8.9,8.9],[-19.5,y-2,2,7.8,8.2],[-18,y-3,6,6.4,6.4],
+    [-16,y-4,9,4,4],[-15,y-4,10,.1,.1]
+   ],[0,1,0],81,54,false);
+  }
+ }else if(ir){
   // The palm rises behind the pistol grip. The thumb curls round the
   // left cheek while the index rests on the red trigger under the barrel.
   pad([

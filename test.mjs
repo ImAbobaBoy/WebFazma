@@ -113,6 +113,21 @@ console.log('40 room and evidence combinations');
 }
 console.log('departure, door collision, sound, EMF, pickup, charges and consumables');
 {
+ const g=createGame(list,0,0),s=g.s,p=s.players.a,cross=s.items[7];
+ take(g,7);action(g,'slot',0);
+ Object.assign(p,spawns[0],{san:0});action(g,'place');
+ tick(g,.05);g.linger=200;
+ for(const remaining of [1,0]){
+  for(let n=0;n<1400&&cross.charges>remaining;n++)tick(g,.05);
+  assert.equal(cross.charges,remaining);assert(!s.hunt);
+  face(p,cross,.1);action(g,'interact');
+  assert.equal(hand(s,p),cross);assert.equal(cross.charges,remaining);
+  action(g,'place');assert.equal(cross.charges,remaining);assert(cross.setup);
+ }
+ for(let n=0;n<1400&&!s.hunt;n++)tick(g,.05);
+ assert(s.hunt,'a fully burnt crucifix must allow the next hunt');
+}
+{
  const g=createGame(list,0,1),p=g.s.players.a;
  Object.assign(p,{x:0,z:4.96});move(p,0,-.04,true,g.s);assert(p.z<4.81);
  move(p,0,.8,true,g.s);assert(inside(p));move(p,0,-1,true,g.s);assert(p.z<3.82);

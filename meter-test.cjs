@@ -23,6 +23,7 @@ const site=address||'http://127.0.0.1:18647';
    const w=new World(document.querySelector('#view'));
    if(!await w.meters.ready)throw Error('Missing EMF-05');
    if(!await w.ir.ready)throw Error('Missing IR-550');
+   if(!await w.cross.ready)throw Error('Missing crucifix');
    const gl=w.r.getContext();
    window.inspectMeter=(scene,level,tool=0)=>{
     const g=createGame([{id:'self',name:'А'}],2,2),s=g.s,user=s.players.self,item=s.items[tool];
@@ -31,6 +32,7 @@ const site=address||'http://127.0.0.1:18647';
     Object.assign(user,{x:.12,z:3.72,pitch:0,yaw:0,tool,slots:[tool,-1,-1,-1]});
     item.state='hand';item.on=level>0;
     if(tool===2){item.temp=level;item.on=scene!=='off'}
+    if(tool===7){item.charges=level;item.on=false}
     s.power=true;s.lights.fill(true);
     function mark(pos){
      s.marks=[{x:pos.x,z:pos.z-.09,surface:'cup',index:0,t:t-2,emf:level}];
@@ -58,6 +60,22 @@ const site=address||'http://127.0.0.1:18647';
     const feed=scene==='feed'?{x:-1,z:4.1,pitch:0,yaw:0,id:3}:null;
     w.height=user.crouch?.98:1.63;
     w.draw(s,user,'self',t,feed);
+    if(tool===7){
+     const kit=w.cross,m=kit.hand;
+     const luminance=(x,y,z)=>{
+      const v=new T.Vector3(x,y,z).applyMatrix4(m.matrixWorld).project(kit.camera);
+      if(Math.abs(v.x)>.99||Math.abs(v.y)>.99)throw Error('Cross outside viewport');
+      const buf=new Uint8Array(4*7*7);
+      gl.readPixels(Math.round((v.x+1)*gl.drawingBufferWidth/2)-3,Math.round((v.y+1)*gl.drawingBufferHeight/2)-3,7,7,gl.RGBA,gl.UNSIGNED_BYTE,buf);
+      return buf.reduce((sum,n,i)=>sum+(i%4===3?0:n),0)/147;
+     };
+     const placed=w.objects.get('7:'+item.setup);
+     return {active:kit.active,level:m.material.uniforms.level.value,
+      tips:kit.active?[luminance(-.045,.038,.0016),luminance(.045,.038,.0016),luminance(0,.077,.0016)]:[],
+      core:kit.active?luminance(.003,.028,.008):null,
+      peer:w.people.get('friend')?.userData.cross?.visible,
+      placed:!!placed?.visible,reading:placed?.children[0].material.uniforms.level.value};
+    }
     if(tool===2){
      const kit=w.ir,m=kit.hand;
      const project=(x,y,z)=>new T.Vector3(x,y,z).applyMatrix4(m.matrixWorld).project(kit.camera);
@@ -107,6 +125,17 @@ const site=address||'http://127.0.0.1:18647';
    const ir=await p.evaluate(()=>inspectMeter('held',-12.4,2));
    assert(ir.active&&ir.left&&ir.visible&&ir.level===-12.4,JSON.stringify(ir));
    if(width===1440||width===390)await p.screenshot({path:path.join(__dirname,'ir-'+width+'.jpg'),quality:98});
+   const states=[];
+   for(const charges of [2,1,0]){
+    const r=await p.evaluate(n=>inspectMeter('held',n,7),charges);
+    assert(r.active&&r.level===charges);
+    states.push(r);
+    if(width===1440||width===390)await p.screenshot({path:path.join(__dirname,'cross-'+width+'-'+charges+'.jpg'),quality:98});
+   }
+   const [whole,edges,spent]=states;
+   console.log(width,'crucifix',states.map(r=>[r.core,...r.tips].map(Math.round)));
+   assert(edges.core>spent.core*1.35&&edges.core>whole.core*.82);
+   assert(whole.tips.reduce((a,b)=>a+b)>edges.tips.reduce((a,b)=>a+b)*1.15);
   }
   await p.setViewportSize({width:1440,height:900});await p.waitForTimeout(100);
   for(const scene of ['black','off','interference','expired']){
@@ -129,6 +158,13 @@ const site=address||'http://127.0.0.1:18647';
    if(scene==='floor')assert(r.placed&&r.reading>0);
    if(scene==='peer')assert(r.peer);
    await p.screenshot({path:path.join(__dirname,'ir-'+scene+'.jpg'),quality:96});
+  }
+  for(const scene of ['table','floor','ground','peer','dead','feed','focus','off']){
+   const r=await p.evaluate(scene=>inspectMeter(scene,1,7),scene);
+   if(scene!=='off')assert(!r.active);
+   if(['table','floor','ground'].includes(scene))assert(r.placed&&r.reading===1,JSON.stringify(r));
+   if(scene==='peer')assert(r.peer);
+   await p.screenshot({path:path.join(__dirname,'cross-'+scene+'.jpg'),quality:96});
   }
   assert.deepEqual(errors,[]);
   console.log('Interference, expiry, camera, hiding, table, floor and teammate OK');
