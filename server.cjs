@@ -4,9 +4,9 @@ const {readFile,readFileSync} = require('fs');
 const {randomBytes,createHash} = require('crypto');
 const {WebSocketServer,WebSocket} = require('ws');
 const files={'/':'text/html','/ui.css':'text/css','/vendor/three.js':'text/javascript','/vendor/LICENSE.txt':'text/plain'};
-for(const name of ['app','world','radio','logic','link','instruments','station','models','controls','motion','emf','grip','camcorder']) files['/'+name+'.mjs']='text/javascript';
+for(const name of ['app','world','radio','logic','link','instruments','station','models','controls','motion','emf','grip','camcorder','projector']) files['/'+name+'.mjs']='text/javascript';
 const models=new Map();
-for(const name of ['emf-05','ir-550','vesper','tr-204','v-124','folio']){
+for(const name of ['emf-05','ir-550','vesper','tr-204','v-124','folio','l-96']){
 const path='/assets/'+name+'.glb';
 const emf=readFileSync(__dirname+'/web'+path);
 const modelTag='"'+createHash('sha256').update(emf).digest('hex')+'"';

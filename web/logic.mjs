@@ -12,6 +12,7 @@ export const possible=(k,marks)=>marks.every((v,i)=>!v||k.e.includes(i)===(v===1
 export const gear=['Измеритель ЭМП','УФ-фонарь','Термометр','Видеокамера','Радиоприёмник','Блокнот','Проектор','Распятие','Благовоние','Соль','Тоник'];
 export const slotsCount=4;
 export const protection=3;
+export const projectorRadius=2.23;
 export const sprintSpeed=3.35;
 export const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export const norm=(x,y)=>Math.atan2(Math.sin(x-y),Math.cos(x-y));
@@ -43,7 +44,7 @@ function hitsPanel(s,test,ignore=-1){
  return s.cabinets.some((c,i)=>i!==ignore&&(test(lockerPanel(i,c.at,-1))||test(lockerPanel(i,c.at,1))));
 }
 function lineDist(p,l){return dist(p,along(l,clamp(((p.x-l.x)*l.dx+(p.z-l.z)*l.dz)/(l.dx*l.dx+l.dz*l.dz),0,1)))}
-function through(a,b,l){
+export function through(a,b,l){
  const x=b.x-a.x,z=b.z-a.z,det=x*l.dz-z*l.dx;
  if(Math.abs(det)<.00001)return false;
  const u=((l.x-a.x)*l.dz-(l.z-a.z)*l.dx)/det,v=((l.x-a.x)*z-(l.z-a.z)*x)/det;
@@ -532,7 +533,7 @@ function projection(game,moved){
  const {s,g}=game,t=s.t;
  s.dots=null;
  const beam=has(game,6)&&!s.hunt&&s.items.find(o=>o.gear===6&&o.state==='floor'&&o.setup&&o.on&&
-  dist(g,o)<2.23&&sees(o,g,false,s));
+  dist(g,o)<projectorRadius&&sees(o,g,false,s));
  if(!beam){game.inBeam=false;game.showDots=0;return}
  if(!moved)return;
  // One roll on crossing the illuminated area, regardless of tick frequency

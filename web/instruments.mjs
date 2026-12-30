@@ -45,11 +45,11 @@ export function device(canvas,s,p,time){
   for(let j=0;j<12;j++)rect(-72+9*j,179,4,57,2,'#0d1010');
  }else{
   if(tool===4){rect(42,-101,12,137,5,'#151719','#373938');rect(36,-11,24,22,4,shell)}
-  if(tool===1||tool===6){
+  if(tool===1){
    rect(-55,28,110,285,26,rubber,rim);
    rect(-73,0,146,82,16,shell,rim);
    for(let j=0;j<5;j++)rect(-78,12+j*11,156,8,2,rubber);
-   rect(-70,0,140,7,3,tool===1?(on?'#a967ff':'#211633'):'#4bd15c');label(tool===1?'UV • 365':'D / 06',0,122,16);
+   rect(-70,0,140,7,3,on?'#a967ff':'#211633');label('UV • 365',0,122,16);
   }else{
    rect(-92,-10,184,336,23,'#090c0b','#393c35');rect(-85,-7,166,331,19,shell,rim);
    rect(-74,5,144,216,11,'#1e2729','#08090b');

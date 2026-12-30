@@ -58,18 +58,6 @@ export function makeGear(o,{mesh,block,rect,basic,canvasMat,plaque}){
   box(0,y,.163,.163,.12,.02,ink);
   const rec=light(.09,y+.064,.166,.024,.021,.015,0xff3514);
   root.userData.update=(s,item,fail)=>rec.visible=item.on&&!fail;
- }else if(k===6){
-  cylinder(0,.069,0,.139,.129,ink);
-  cylinder(0,.143,0,.112,.037,0x42594e);
-  cylinder(0,.164,0,.075,.018,0x31794d);
-  const dots=canvasMat(512,512,c=>{
-   c.fillStyle='#57ff83';c.shadowColor='#36ff69';c.shadowBlur=4;
-   for(let i=12;i<512;i+=15)for(let j=12;j<512;j+=15)if(Math.hypot(i-256,j-256)<249)c.fillRect(i,j,3.8,3.8);
-  });
-  const mat=face(0,.019,0,4.6,4.6,dots);mat.name='led';
-  const bulb=light(0,.178,0,.054,.021,.052,0x52ed8a);
-  root.userData.update=(s,item,fail)=>bulb.visible=mat.visible=item.setup&&item.on&&!fail;
-
  }else if(k===8){
   for(let i=-4;i<5;i++){
    const twig=box(i*.013,.056+.01*(i%3),i*.008,.028,.034,.34+Math.abs(i)*.019,i%2?0x897040:0x5c6239);

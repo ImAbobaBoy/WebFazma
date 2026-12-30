@@ -54,7 +54,7 @@ export class Camcorder{
   this.ready=loadAsset('v-124').catch(()=>loadAsset('v-124')).then(asset=>{
    asset.video=true;
    this.asset=asset;this.hand=meterMesh(asset);
-   this.hand.add(makeGrip(this.hand.material.uniforms.illumination,asset.maps[2],false,false,false,true));
+   this.hand.add(makeGrip(this.hand.material.uniforms.illumination,asset.maps[2],'v-124'));
    this.scene.add(this.hand);
    this.tripod=buildTripod();
    return true;

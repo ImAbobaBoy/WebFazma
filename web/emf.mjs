@@ -170,6 +170,21 @@ const fragmentShader=`
    vec2 v=(localPos.xy-vec2(.0577,-.03332))*600.;
    c+=honey*(.24*level+1.84*reply)*exp(-dot(v,v)*.38);
   }
+  #elif defined(LASER)
+  vec3 radial=(localPos-vec3(.024,0.,.037))/.00716;
+  float radius=length(radial.xy);
+  float spill=exp(-dot(radial,radial)*.48);
+  c+=A*metal*illumination*.19;
+  c+=level*vec3(.007,.31,.014)*spill;
+  if(part>.5&&part<1.5){
+   vec2 spec=radial.xy+vec2(.34,-.32)+V.xy*.3;
+   c+=illumination*(vec3(.038,.071,.061)*exp(-dot(spec,spec)*8.)+
+    vec3(.55,.65,.71)*exp(-dot(spec,spec)*99.)+refl*.014);
+   c+=level*(vec3(.15,1.66,.08)*exp(-radius*radius*3.1)
+           +vec3(1.,1.,.62)*exp(-radius*radius*18.));
+  }else if(part>1.5){
+   c+=vec3(.042,1.,.08)*level;
+  }
   #elif defined(FOLIO)
   if(coord.x<.655&&coord.y<.5){
    // Matching paper UVs in both halves. Ink appears progressively by page.
@@ -283,6 +298,7 @@ export function meterMesh(asset,detail=0){
   illumination:{value:1},night:{value:0},swing:{value:0},
   level:{value:0},press:{value:0}
  }});
+ if(asset.laser)m.defines={LASER:1};
  if(asset.book)m.defines={FOLIO:1};
  if(asset.ir){m.defines={IR:1};screen(m)}
  if(asset.cross)m.defines={VESPER:1};
@@ -298,7 +314,7 @@ export function meterMesh(asset,detail=0){
   m.uniforms.reply={value:0};
  }
  const meter=new T.Mesh(asset.geometry[detail],m);
- meter.name=asset.book?'Folio':asset.video?'V-124':asset.radio?'TR-204':asset.cross?'Vesper':asset.ir?'IR-550':'EMF-05';
+ meter.name=asset.laser?'L-96':asset.book?'Folio':asset.video?'V-124':asset.radio?'TR-204':asset.cross?'Vesper':asset.ir?'IR-550':'EMF-05';
  return meter;
 }
 const pose=-Math.PI*.5+.068;
@@ -379,12 +395,15 @@ export class MeterKit{
  constructor(name='emf-05'){
   const ir=this.ir=name==='ir-550',cross=this.cross=name==='vesper';
   const radio=this.radio=name==='tr-204',book=this.book=name==='folio';
+  const laser=this.laser=name==='l-96';
   this.scene=new T.Scene();
   this.camera=new T.PerspectiveCamera(33,1,.04,1.4);
   this.ready=loadAsset(name).catch(()=>loadAsset(name)).then(asset=>{
-   asset.book=book;asset.ir=ir;asset.cross=cross;asset.radio=radio;this.asset=asset;this.hand=meterMesh(asset);
-   this.hand.add(makeGrip(this.hand.material.uniforms.illumination,asset.maps[2],ir,cross,radio,false,book));
+   asset.laser=laser;asset.book=book;asset.ir=ir;asset.cross=cross;asset.radio=radio;
+   this.asset=asset;this.hand=meterMesh(asset,laser?1:0);
+   this.hand.add(makeGrip(this.hand.material.uniforms.illumination,asset.maps[2],name));
    this.scene.add(this.hand);
+   if(laser)return true;
    this.height=book?0:radio?.1152:cross?.0205:ir?.0474:standHeight(asset.geometry[0]);
    this.contact=softContact(ir,cross,radio,book);
    return true;
@@ -442,7 +461,7 @@ export class MeterKit{
   m.material.uniforms.level.value=item.on&&!fail?item.level||1:0;
  }
  carried(body,emf,crouch,time,fail){
-  const key=this.book?'folio':this.radio?'receiver':this.cross?'cross':this.ir?'ir':'emitter';
+  const key=this.laser?'projector':this.book?'folio':this.radio?'receiver':this.cross?'cross':this.ir?'ir':'emitter';
   let group=body.userData[key];
   if(group)group.visible=false;
   if((this.ir||this.cross||this.radio?emf==null:emf<0)||!this.asset)return;
@@ -452,6 +471,7 @@ export class MeterKit{
    group.position.set(-.31,1.345,.677);
    group.rotation.set(-.54,Math.PI,.05,'YXZ');
    if(this.book){group.rotation.x=-.96;group.position.set(-.2,1.32,.68)}
+   if(this.laser){group.rotation.set(.16,-.26,0);group.position.set(-.27,1.39,.65)}
    if(this.cross){group.rotation.x=-.19;group.position.y+=.078}
    if(this.radio){group.rotation.x=.14;group.position.x+=.085}
    group.scale.setScalar(1.63);
@@ -486,6 +506,11 @@ export class MeterKit{
   const beat=Math.sin(now*1.73),walk=this.bob*Math.sin(now*11);
   m.rotation.set(-.255+this.lean+walk*.013,.306+this.sway+.017*beat,.122+this.sway*.27+.009*beat+this.bob*.021*Math.sin(now*5.5),'ZXY');
   m.position.set(this.sway*.026+.00081*beat,this.lean*.027+walk*.0016+.00088*beat,-.42/amp);
+  if(this.laser){
+   m.rotation.set(.31+this.lean+walk*.014,-.52+this.sway+.016*beat,.028+.18*this.sway+.01*beat,'ZXY');
+   m.position.z=-.406/amp;
+   m.position.y+=.044;
+  }
   if(this.book){
    m.rotation.set(-.63+this.lean+walk*.014,-.41+this.sway+.016*beat,.125+this.sway*.18+.011*beat,'ZXY');
    m.position.z=-.558/amp;

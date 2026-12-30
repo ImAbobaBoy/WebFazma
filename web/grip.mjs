@@ -3,7 +3,7 @@ import * as T from './vendor/three.js';
 // Only the portion of the operator's right glove inside the view frustum.
 // Sections follow the asymmetric flexed joints in the meter's local mm space.
 // Width, depth and the pressure creases vary independently along each digit.
-export function makeGrip(light,fibre,ir=false,cross=false,radio=false,video=false,book=false){
+export function makeGrip(light,fibre,model='emf-05'){
  const vertices=[],st=[],ids=[],ambient=[];
  const axis=new T.Vector3(),side=new T.Vector3(),upper=new T.Vector3();
  const ringSize=28,tau=2*Math.PI;
@@ -37,7 +37,23 @@ export function makeGrip(light,fibre,ir=false,cross=false,radio=false,video=fals
    }
   }
  }
- if(book){
+ if(model==='l-96'){
+  // The thumb lies on the collar and the fingers wrap the folded legs.
+  pad([[72,-142,25,32,34],[51,-116,15,34,32],[37,-88,5,30,30],
+   [31,-65,0,24,24],[29,-49,-4,19,18],[28,-39,-7,11,13],
+   [26,-34,-10,.2,.2]],[1,0,0],118,47,false);
+  pad([[41,-86,14,20,20],[39,-70,18,18,16],[32,-56,21,15,14],
+   [24,-47,22,12,12],[13,-42,21,11,11],[4,-39,20,10,9],
+   [-3,-38,18,9,8],[-8,-37,16,6.6,6.5],[-11,-36,15,.1,.1]],
+   [0,0,1],90,52,true);
+  for(let i=0;i<4;i++){
+   const y=-41-i*18,r=1-i*.045;
+   pad([[31,y-4,-6,9,9],[20,y-3,-14,11,10],[4,y-2,-19,10.6,10],
+    [-11*r,y,-17*r,10,10],[-21*r,y+1,-9,10,9.3],[-24*r,y+1.5,3,9,9.5],
+    [-20*r,y+2,12,8,9],[-14*r,y+2,17,6.8,7.6],[-9*r,y+2,19,.1,.1]],
+    [0,1,0],96,54,false);
+  }
+ }else if(model==='folio'){
   // Hold the lower fore-edge. The thumb rests against the woven strap,
   // four fingers curl around the board from behind.
   pad([[103,-145,8,31,34],[97,-111,3,33,33],[85,-83,-2,32,28],
@@ -53,7 +69,7 @@ export function makeGrip(light,fibre,ir=false,cross=false,radio=false,video=fals
     [42,y+2,-20,9.7,10],[26,y+3,-19,9,9],[17+i*3,y+1,-18,7,8],
     [13+i*3,y+1,-18,.1,.1]],[0,1,0],72,38,false);
   }
- }else if(video){
+ }else if(model==='v-124'){
   // Right palm supports the barrel; thumb rests beside the record key.
   pad([[65,-95,67,31,32],[56,-70,43,33,32],[48,-47,26,32,31],
    [44,-31,17,28,28],[41,-20,12,23,25],[40,-8,8,17,19],
@@ -69,7 +85,7 @@ export function makeGrip(light,fibre,ir=false,cross=false,radio=false,video=fals
     [14,31+h,z,6,6],[12,31+h,z,4,4],[11,31+h,z,.1,.1]],
     [0,0,1],76,43,false);
   }
- }else if(radio){
+ }else if(model==='tr-204'){
   // Support the set from below, with the thumb resting on its right cheek.
   pad([
    [86,-105,1,32,32],[72,-78,-1,36,32],[63,-68,-5,37,26],
@@ -91,7 +107,7 @@ export function makeGrip(light,fibre,ir=false,cross=false,radio=false,video=fals
     [x-3,-11+i*2,-36,5,5],[x-3,-9+i*2,-36,.1,.1]
    ],[1,0,0],86,46,false);
   }
- }else if(cross){
+ }else if(model==='vesper'){
   // Pinch below the feet. The narrow stem rests between the thumb pad
   // and the first finger, leaving both horizontal ends visible.
   pad([
@@ -109,7 +125,7 @@ export function makeGrip(light,fibre,ir=false,cross=false,radio=false,video=fals
     [-16,y-4,9,4,4],[-15,y-4,10,.1,.1]
    ],[0,1,0],81,54,false);
   }
- }else if(ir){
+ }else if(model==='ir-550'){
   // The palm rises behind the pistol grip. The thumb curls round the
   // left cheek while the index rests on the red trigger under the barrel.
   pad([
