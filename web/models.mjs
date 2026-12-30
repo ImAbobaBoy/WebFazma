@@ -1,62 +1,7 @@
 import * as T from './vendor/three.js';
-import {props,arches,room,clamp} from './logic.mjs';
+import {props,arches,room} from './logic.mjs';
 const PI=Math.PI;
 
-function pages(c,w,h,ink){
- c.fillStyle='#dfcfaa';c.fillRect(0,0,w,h);
- const l=c.createLinearGradient(0,0,w,0);
- ['#b7a481','#f1e2bb','#e7d8af','#b7a37a','#806b4e','#d7c6a4','#f2e3bf','#e3d1a7','#b8a783'].forEach((col,i)=>l.addColorStop([0,.08,.42,.49,.5,.518,.62,.94,1][i],col));
- c.fillStyle=l;c.fillRect(0,0,w,h);
- c.fillStyle='#65523120';for(let i=0;i<4800;i++)c.fillRect(Math.random()*w,Math.random()*h,2,1.8);
- for(const offset of [0,w/2]){
-  c.fillStyle='#788d8859';
-  for(let y=72;y<h-16;y+=31)c.fillRect(offset+13,y,w/2-26,1.6);
-  c.fillStyle='#973a2866';c.fillRect(offset+57,10,1.5,h-25);
- }
- if(!ink)return;
- // Several rough strokes give the two pages one continuous, hand-drawn mark.
- function line(pts,size=6,colour='#281f1b',reps=2){
-  c.strokeStyle=colour;c.lineCap='round';c.lineJoin='round';
-  for(let r=0;r<reps;r++){
-   c.lineWidth=r?size*.42:size;c.beginPath();let last;
-   for(const [x,y] of pts){
-    if(last){
-     const n=Math.max(1,Math.hypot(last[0]-x,last[1]-y)/16);
-     for(let j=1;j<=n;j++){
-      const d=(Math.random()-.5)*(r?15:5);
-      c.lineTo(last[0]+(x-last[0])*j/n+d,last[1]+(y-last[1])*j/n+d);
-     }
-    }else c.moveTo(x,y);
-    last=[x,y];
-   }c.stroke();
-  }
- }
- for(let n=0;n<27;n++){
-  const pts=[];
-  for(let j=0;j<=48;j++){
-   const a=j*PI/24,r=1+Math.random()*.23;
-   pts.push([249+Math.cos(a)*(152-n*2.7)*r,288+Math.sin(a)*(202-n*3)*r]);
-  }
-  line(pts,3,'#211d19b0',1);
- }
- for(const x of [196,292]){
-  for(let i=0;i<14;i++){
-   const dx=Math.random()*52-26;
-   line([[x+dx,236+Math.random()*26],[x+dx*.6,280+Math.random()*42],[x+dx*.77,310+Math.random()*64]],5);
-  }
- }
- for(let j=0;j<20;j++)line([[202+Math.random()*92,411],[217+Math.random()*70,346+Math.random()*20]],3);
- for(let j=0;j<15;j++){
-  const x=72+Math.random()*354;
-  line([[x,430+Math.random()*125],[x+Math.random()*118-51,570+Math.random()*48]],3);
- }
- const strokes=[[[548,126],[665,107]],[[609,119],[596,317]],[[688,120],[680,302],[759,113],[754,304]],[[795,102],[786,294],[913,272],[922,84]],[[851,108],[842,278]],[[1000,79],[950,93],[935,271],[999,252]],[[948,171],[994,161]],[[550,364],[997,314],[650,389]]];
- for(const p of strokes)line(p,12,'#721f17',4);
- for(let y=424;y<595;y+=36){
-  const pts=[];for(let x=552;x<966;x+=8)pts.push([x,y+.068*(820-x)+Math.random()*38]);
-  line(pts,5);
- }
-}
 export function makeGear(o,{mesh,block,rect,basic,canvasMat,plaque}){
  const root=new T.Group(),k=o.gear;
  const box=(...v)=>block(root,...v);
@@ -65,44 +10,10 @@ export function makeGear(o,{mesh,block,rect,basic,canvasMat,plaque}){
   if(lying)m.rotation.x=PI/2;return m;
  }
  const face=(x,y,z,w,h,mat)=>{let m=rect(root,x,y,z,w,h,mat);m.rotation.x=-PI/2;return m};
- const ink=0x141b1d,metal=0x848582,rubber=0x262b2c,brass=0xb48a4a;
+ const ink=0x141b1d,metal=0x848582,rubber=0x262b2c;
  const light=(x,y,z,w,h,d,col)=>{const m=box(x,y,z,w,h,d,col);m.name='led';return m};
  const mode=0x526265;
- if(k===5&&!o.setup){
-  box(0,.046,0,.371,.073,.49,0xceb98a);
-  for(const h of [.014,.088])box(0,h,0,.399,.018,.508,0x5d3527);
-  box(-.17,.102,0,.043,.012,.508,0x42241b);
-  for(let j=-5;j<=5;j++)box(-.193,.103,.042*j,.052,.015,.008,brass);
-  box(.012,.099,-.078,.238,.008,.113,0xe3ce9e);
-  box(.012,.105,-.078,.212,.008,.014,0x93724f);
-  box(.142,.106,0,.018,.012,.517,0x34251c);
- }else if(k===5){
-  box(0,.026,0,.81,.049,.537,0x522d20);
-  box(0,.058,0,.781,.025,.507,0xceb98a);
-  face(0,.073,0,.78,.505,canvasMat(1024,654,(c,w,h)=>pages(c,w,h,false)));
-  const marks=face(0,.075,0,.78,.505,canvasMat(1024,654,(c,w,h)=>pages(c,w,h,true)));
-  for(let j=-5;j<=5;j++){
-   const ring=mesh(root,new T.TorusGeometry(.022,.003,6,12),basic(0x483524),0,.072,j*.042);
-  }
-  const pen=new T.Group();root.add(pen);
-  block(pen,0,0,0,.016,.018,.246,0xbf7026);
-  block(pen,0,0,-.116,.018,.019,.018,0x383633);
-  block(pen,0,0,.132,.011,.014,.025,0x1d1b19);
-  root.userData.update=(s,item)=>{
-   const f=item.written?clamp((s.t-(item.writtenAt??-5))/2,0,1):0;
-   marks.visible=f>.01;
-   if(marks.visible){
-    marks.geometry.setDrawRange(0,6);
-    marks.scale.x=f;marks.position.x=.39*(f-1);marks.material.map.repeat.x=f;
-   }
-   if(f>0&&f<1){
-    pen.position.set(.77*f-.37,.159,Math.cos(f*51)*.12-.07);
-    pen.rotation.set(.63+Math.sin(f*22)*.16,.33,.15);
-   }else{
-    pen.position.set(f?.33:.31,.09,f?.225:0);pen.rotation.set(0,f?1.13:.14,0);
-   }
-  };
- }else if(k===2||k===4){
+ if(k===2||k===4){
   const body=k===2?0xd39b32:0x4d6355;
   box(0,.058,0,.217,.106,.362,ink);box(0,.111,0,.203,.038,.342,body);
   for(const a of [-1,1])box(a*.109,.073,0,.018,.085,.275,rubber);

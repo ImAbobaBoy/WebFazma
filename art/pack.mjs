@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import {createRequire} from 'node:module';
 
 const validator=createRequire(new URL('./emf/package.json',import.meta.url))('gltf-validator');
-export async function pack(url,generate,title,slug,parts){
+export async function pack(url,generate,title,slug,parts,poses=['close','world']){
 const bin=[],g={asset:{version:'2.0',generator:'Zaton / '+title},scene:0,materials:[],scenes:[],nodes:[],meshes:[],accessors:[],bufferViews:[],textures:[],images:[]};
 let size=0;
 function push(a,target){
@@ -30,7 +30,7 @@ for(const far of [false,true]){
  const {geo,groups}=generate(far);
  geo.computeBoundingBox();
  const {position,normal,tangent,uv}=geo.attributes;
- const name=title+(far?' world':' close');
+ const name=title+' '+poses[+far];
  const attributes={POSITION:stream(position.array,'VEC3',{min:geo.boundingBox.min.toArray(),max:geo.boundingBox.max.toArray()}),
   NORMAL:stream(normal.array,'VEC3'),TANGENT:stream(tangent.array,'VEC4'),
   TEXCOORD_0:stream(Uint16Array.from(uv.array,v=>Math.round(v*65535)),'VEC2',{normalized:true})};

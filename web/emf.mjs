@@ -170,6 +170,19 @@ const fragmentShader=`
    vec2 v=(localPos.xy-vec2(.0577,-.03332))*600.;
    c+=honey*(.24*level+1.84*reply)*exp(-dot(v,v)*.38);
   }
+  #elif defined(FOLIO)
+  if(coord.x<.655&&coord.y<.5){
+   // Matching paper UVs in both halves. Ink appears progressively by page.
+   vec3 blank=texture2D(finishMap,coord+vec2(0.,.5)).rgb;
+   vec2 q=(coord*2048.-vec2(16.))/vec2(1312.,992.);
+   float time=q.x<.5?.45*q.y:.49+.45*q.y;
+   time+=.016*sin(q.y*112.+q.x*21.)+.018*sin(q.x*83.)+.024*sin(q.x*11.+q.y*18.);
+   float ink=smoothstep(time-.028,time+.028,level*1.16-.11);
+   A=mix(blank,A,ink);
+   c=(A*ambient+.006*refl)*illumination*ao;
+  }else if(coord.x>.655&&coord.y<.5){
+   c=(A*ambient+.019*refl)*illumination*ao;
+  }
   #elif defined(VIDEO)
   // Multi-coated objective, milled metal, fold-out LCD and tally light.
   c+=A*(metal*.1+.21*nv*ao)*illumination;
@@ -270,6 +283,7 @@ export function meterMesh(asset,detail=0){
   illumination:{value:1},night:{value:0},swing:{value:0},
   level:{value:0},press:{value:0}
  }});
+ if(asset.book)m.defines={FOLIO:1};
  if(asset.ir){m.defines={IR:1};screen(m)}
  if(asset.cross)m.defines={VESPER:1};
  if(asset.video){
@@ -284,7 +298,7 @@ export function meterMesh(asset,detail=0){
   m.uniforms.reply={value:0};
  }
  const meter=new T.Mesh(asset.geometry[detail],m);
- meter.name=asset.video?'V-124':asset.radio?'TR-204':asset.cross?'Vesper':asset.ir?'IR-550':'EMF-05';
+ meter.name=asset.book?'Folio':asset.video?'V-124':asset.radio?'TR-204':asset.cross?'Vesper':asset.ir?'IR-550':'EMF-05';
  return meter;
 }
 const pose=-Math.PI*.5+.068;
@@ -303,9 +317,9 @@ function standHeight(geometry){
 }
 // A soft footprint follows the shoulder and the taper. It stays on the
 // receiving surface and is disabled in flight.
-function softContact(ir,cross,radio){
- const mesh=new T.Mesh(radio?new T.PlaneGeometry(.57,.30):cross?new T.PlaneGeometry(.52,.74):ir?new T.PlaneGeometry(.54,.42):new T.PlaneGeometry(.325,.555),new T.ShaderMaterial({
-  defines:radio?{TR204:1}:cross?{VESPER:1}:ir?{IR:1}:{},
+function softContact(ir,cross,radio,book){
+ const mesh=new T.Mesh(book?new T.PlaneGeometry(.96,.72):radio?new T.PlaneGeometry(.57,.30):cross?new T.PlaneGeometry(.52,.74):ir?new T.PlaneGeometry(.54,.42):new T.PlaneGeometry(.325,.555),new T.ShaderMaterial({
+  defines:book?{FOLIO:1}:radio?{TR204:1}:cross?{VESPER:1}:ir?{IR:1}:{},
   depthWrite:false,transparent:true,
   vertexShader:`
    varying vec2 at;
@@ -319,7 +333,9 @@ function softContact(ir,cross,radio){
     return length(max(d,0.))+min(max(d.x,d.y),0.)-.026;
    }
    void main(){
-    #ifdef TR204
+    #ifdef FOLIO
+    float d=rounded(at,vec2(.385,.268));
+    #elif defined(TR204)
     float d=rounded(at,vec2(.198,.064));
     #elif defined(VESPER)
     vec2 p=at-vec2(0.,.132);
@@ -362,20 +378,20 @@ function tune(m,item,t,fail){
 export class MeterKit{
  constructor(name='emf-05'){
   const ir=this.ir=name==='ir-550',cross=this.cross=name==='vesper';
-  const radio=this.radio=name==='tr-204';
+  const radio=this.radio=name==='tr-204',book=this.book=name==='folio';
   this.scene=new T.Scene();
   this.camera=new T.PerspectiveCamera(33,1,.04,1.4);
   this.ready=loadAsset(name).catch(()=>loadAsset(name)).then(asset=>{
-   asset.ir=ir;asset.cross=cross;asset.radio=radio;this.asset=asset;this.hand=meterMesh(asset);
-   this.hand.add(makeGrip(this.hand.material.uniforms.illumination,asset.maps[2],ir,cross,radio));
+   asset.book=book;asset.ir=ir;asset.cross=cross;asset.radio=radio;this.asset=asset;this.hand=meterMesh(asset);
+   this.hand.add(makeGrip(this.hand.material.uniforms.illumination,asset.maps[2],ir,cross,radio,false,book));
    this.scene.add(this.hand);
-   this.height=radio?.1152:cross?.0205:ir?.0474:standHeight(asset.geometry[0]);
-   this.contact=softContact(ir,cross,radio);
+   this.height=book?0:radio?.1152:cross?.0205:ir?.0474:standHeight(asset.geometry[0]);
+   this.contact=softContact(ir,cross,radio,book);
    return true;
   }).catch(err=>{this.failed=true;console.warn(name,err);return false});
  }
  prop(){
-  const m=meterMesh(this.asset,1);
+  const m=meterMesh(this.asset,this.book?0:1);
   m.userData.meter=true;
   const group=new T.Group();
   group.add(m);
@@ -388,6 +404,17 @@ export class MeterKit{
   shadow.visible=!item.flight;
   const ground=item.state==='table'?0:item.z>5&&Math.abs(item.x)<1.29 ? .006 : .001;
   shadow.position.y=ground+.0006;
+  if(this.book){
+   const open=item.setup;
+   m.geometry=this.asset.geometry[open?1:0];
+   m.rotation.x=-Math.PI*.5;
+   m.scale.setScalar(open?3:2.86);
+   shadow.scale.x=open?1:.48;
+   shadow.scale.y=open?1:.96;
+   m.position.y=ground+(open?.001:.028);
+   m.material.uniforms.level.value=item.written?T.MathUtils.clamp((time-(item.writtenAt??-5))/2,0,1):0;
+   return;
+  }
   const close=distance<(zoom?2.36:1.28);
   m.geometry=this.asset.geometry[close?0:1];
   if(this.radio){
@@ -415,7 +442,7 @@ export class MeterKit{
   m.material.uniforms.level.value=item.on&&!fail?item.level||1:0;
  }
  carried(body,emf,crouch,time,fail){
-  const key=this.radio?'receiver':this.cross?'cross':this.ir?'ir':'emitter';
+  const key=this.book?'folio':this.radio?'receiver':this.cross?'cross':this.ir?'ir':'emitter';
   let group=body.userData[key];
   if(group)group.visible=false;
   if((this.ir||this.cross||this.radio?emf==null:emf<0)||!this.asset)return;
@@ -424,6 +451,7 @@ export class MeterKit{
    body.add(group);
    group.position.set(-.31,1.345,.677);
    group.rotation.set(-.54,Math.PI,.05,'YXZ');
+   if(this.book){group.rotation.x=-.96;group.position.set(-.2,1.32,.68)}
    if(this.cross){group.rotation.x=-.19;group.position.y+=.078}
    if(this.radio){group.rotation.x=.14;group.position.x+=.085}
    group.scale.setScalar(1.63);
@@ -449,15 +477,19 @@ export class MeterKit{
   this.lean=T.MathUtils.clamp(this.lean*decay+pitch*.19,-.091,.091);
   this.bob+=((p.walk?1:0)-this.bob)*(1-decay);
   this.yaw=p.yaw;this.pitch=p.pitch;
-  const amp=this.radio?Math.min(aspect/1.53,1):T.MathUtils.clamp(aspect/.99,.62,1);
+  const amp=this.book?Math.min(aspect/1.26,1):this.radio?Math.min(aspect/1.53,1):T.MathUtils.clamp(aspect/.99,.62,1);
   if(aspect!==this.aspect){
    this.aspect=aspect;
-   const shift=this.radio?.214:Math.min(.299,.19+aspect*.056);
-   camera.setViewOffset(aspect,1,-shift*aspect,-.5+(this.radio?.243:.135)*amp,aspect,1);
+   const shift=this.book?.247:this.radio?.214:Math.min(.299,.19+aspect*.056);
+   camera.setViewOffset(aspect,1,-shift*aspect,-.5+(this.book?.213:this.radio?.243:.135)*amp,aspect,1);
   }
   const beat=Math.sin(now*1.73),walk=this.bob*Math.sin(now*11);
   m.rotation.set(-.255+this.lean+walk*.013,.306+this.sway+.017*beat,.122+this.sway*.27+.009*beat+this.bob*.021*Math.sin(now*5.5),'ZXY');
   m.position.set(this.sway*.026+.00081*beat,this.lean*.027+walk*.0016+.00088*beat,-.42/amp);
+  if(this.book){
+   m.rotation.set(-.63+this.lean+walk*.014,-.41+this.sway+.016*beat,.125+this.sway*.18+.011*beat,'ZXY');
+   m.position.z=-.558/amp;
+  }
   if(this.cross){
    m.rotation.set(-.07+this.lean+walk*.009,-.205+this.sway,.121+this.sway*.29+.009*beat,'ZXY');
    m.position.y+=.031;

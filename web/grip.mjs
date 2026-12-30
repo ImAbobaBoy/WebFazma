@@ -3,7 +3,7 @@ import * as T from './vendor/three.js';
 // Only the portion of the operator's right glove inside the view frustum.
 // Sections follow the asymmetric flexed joints in the meter's local mm space.
 // Width, depth and the pressure creases vary independently along each digit.
-export function makeGrip(light,fibre,ir=false,cross=false,radio=false,video=false){
+export function makeGrip(light,fibre,ir=false,cross=false,radio=false,video=false,book=false){
  const vertices=[],st=[],ids=[],ambient=[];
  const axis=new T.Vector3(),side=new T.Vector3(),upper=new T.Vector3();
  const ringSize=28,tau=2*Math.PI;
@@ -37,7 +37,23 @@ export function makeGrip(light,fibre,ir=false,cross=false,radio=false,video=fals
    }
   }
  }
- if(video){
+ if(book){
+  // Hold the lower fore-edge. The thumb rests against the woven strap,
+  // four fingers curl around the board from behind.
+  pad([[103,-145,8,31,34],[97,-111,3,33,33],[85,-83,-2,32,28],
+   [78,-60,-8,29,25],[74,-40,-10,24,21],[70,-25,-14,18,15],
+   [67,-15,-18,9,10],[66,-10,-20,.1,.1]],[1,0,0],143,89,false);
+  pad([[88,-88,7,23,20],[82,-67,12,19,17],[73,-53,16,16,14],
+   [65,-42,19,13,12],[55,-36,20.8,11,11],[46,-31,20,11,10.7],
+   [38,-25,19,10.3,9.7],[33,-21,18,8,8.5],[30,-19,17,5,5],
+   [28,-18,16,.1,.1]],[0,0,1],99,61,true);
+  for(let i=0;i<4;i++){
+   const y=-14-i*20;
+   pad([[81,y-12,-4,.1,.1],[78,y-9,-6,9,9],[72,y-4,-11,11,11],[62,y,-19,10.7,10],
+    [42,y+2,-20,9.7,10],[26,y+3,-19,9,9],[17+i*3,y+1,-18,7,8],
+    [13+i*3,y+1,-18,.1,.1]],[0,1,0],72,38,false);
+  }
+ }else if(video){
   // Right palm supports the barrel; thumb rests beside the record key.
   pad([[65,-95,67,31,32],[56,-70,43,33,32],[48,-47,26,32,31],
    [44,-31,17,28,28],[41,-20,12,23,25],[40,-8,8,17,19],

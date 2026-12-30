@@ -396,7 +396,7 @@ function frame(now){
  const optic=cam||me.tool===3&&powered(s,me);
  const screen=$('device'),dot=$('reticle'),weather=$('weather'),monitor=$('monitor');
  const hide=!!cam||me.focus;
- const hideFlat=hide||(me.tool===0||me.tool===2||me.tool===3&&!world.video.failed||me.tool===4&&!world.receiver.failed||me.tool===7)&&!(me.smoke>s.t);
+ const hideFlat=hide||(me.tool===0||me.tool===2||me.tool===3&&!world.video.failed||me.tool===4&&!world.receiver.failed||me.tool===5||me.tool===7)&&!(me.smoke>s.t);
  if(screen.hidden!==hideFlat)screen.hidden=hideFlat;
  if(dot.hidden!==!!cam)dot.hidden=!!cam;
  if(!hideFlat)device(screen,s,me,now/1000);

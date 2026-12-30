@@ -539,7 +539,7 @@ class Workbench{
   this.station=station;this.root=new T.Group();scene.add(this.root);
   this.models=[];this.copies=[];
   for(let k=0;k<gear.length;k++){
-   if(k===0||k===2||k===3||k===4||k===7)continue;
+   if(k===0||k===2||k===3||k===4||k===5||k===7)continue;
    const source=floorItem({gear:k,setup:false}),b=new Builder();
    source.updateMatrixWorld();
    source.traverse(m=>{
@@ -599,7 +599,7 @@ class Workbench{
    c.strokeRect(x-scale*.255,y-scale*.376,scale*.51,scale*.75);
   }
   for(const o of items){
-   if(o.gear!==0&&o.gear!==2&&o.gear!==3&&o.gear!==4&&o.gear!==7&&!o.on&&o.charges===2){
+   if(o.gear!==0&&o.gear!==2&&o.gear!==3&&o.gear!==4&&o.gear!==5&&o.gear!==7&&!o.on&&o.charges===2){
     let ob=this.copies[o.id];
     if(!ob){ob=this.copies[o.id]=this.models[o.gear].clone();this.root.add(ob)}
     ob.visible=true;ob.position.set(o.x,o.y,o.z);ob.rotation.y=o.yaw;
@@ -641,7 +641,7 @@ class Footprint{
   else if(item.gear===3){
    edge(-.218,-.125,.218,-.125);edge(-.218,-.125,0,.25);edge(.218,-.125,0,.25);
    edge(-.13,-.25,0,-.43);edge(.13,-.25,0,-.43);
-  }else if(item.gear===5){box(.405,.269);edge(0,-.269,0,.269)}
+  }else if(item.gear===5){box(.39,.27);edge(0,-.27,0,.27)}
   else if(item.gear===9)box(.33,.041);
   else if(item.gear===6){
    for(let j=0;j<32;j++)for(const a of [j,j+1])mark(.141*Math.cos(a*PI/16),.141*Math.sin(a*PI/16));
@@ -697,6 +697,7 @@ export class World{
   this.meters=new MeterKit();this.ir=new MeterKit('ir-550');this.cross=new MeterKit('vesper');
   this.receiver=new MeterKit('tr-204');
   this.video=new Camcorder();
+  this.book=new MeterKit('folio');
   this.footprint=new Footprint(sc);
   function fitting(x,y,z,w,h,d,color){
    const b=new Builder();b.add(cube,0,0,0,w,h,d,color);
@@ -894,7 +895,7 @@ export class World{
   this.footprint.draw(s,p,t);
   for(const m of this.objects.values())m.visible=false;
   for(const o of s.items){
-   const kit=o.gear===2?this.ir:o.gear===0?this.meters:o.gear===7?this.cross:o.gear===4?this.receiver:o.gear===3&&!this.video.failed?this.video:null;
+   const kit=o.gear===5?this.book:o.gear===2?this.ir:o.gear===0?this.meters:o.gear===7?this.cross:o.gear===4?this.receiver:o.gear===3&&!this.video.failed?this.video:null;
    if((o.state!=='floor'&&!(o.state==='table'&&(kit||o.on||o.charges!==2)))||feed?.id===o.id)continue;
    if(kit&&!kit.asset)continue;
    const key=o.id+':'+o.setup;
@@ -912,7 +913,6 @@ export class World{
    if(kit)kit.rest(m,o,interference(s,o),m.position.distanceTo(cam.position),p.focus,s.t);
    else m.userData.update?.(s,o,interference(s,o));
    for(const child of m.children){
-    if(child.name==='ink')child.visible=!!o.written;
     if(child.name==='middle')child.visible=!o.broken;
    }
   }
@@ -931,6 +931,7 @@ export class World{
    this.ir.carried(f,!q.dead&&q.tool===2&&!(q.smoke>s.t)?(reading(s,q).temp??-999):null,q.crouch);
    this.cross.carried(f,!q.dead&&q.tool===7&&!(q.smoke>s.t)?hand(s,q)?.charges??null:null,q.crouch);
    this.receiver.carried(f,!q.dead&&q.tool===4&&!(q.smoke>s.t)?hand(s,q):null,q.crouch,s.t,q.tool===4&&interference(s,q));
+   this.book.carried(f,!q.dead&&q.tool===5&&!(q.smoke>s.t)?0:-1,q.crouch);
    this.video.carried(f,!q.dead&&q.tool===3&&!(q.smoke>s.t)?hand(s,q):null,q.crouch,q.tool===3&&interference(s,q));
    this.meters.carried(f,!q.dead&&q.tool===0&&!(q.smoke>s.t)?reading(s,q).emf:-1,q.crouch);
    if(!q.dead&&q.lamp&&!interference(s,q)&&count<3){
@@ -991,6 +992,8 @@ export class World{
   const crossHeld=!feed&&!me.focus&&!me.dead&&me.tool===7&&!(me.smoke>s.t);
   const radioHeld=!feed&&!me.focus&&!me.dead&&me.tool===4&&!(me.smoke>s.t);
   const videoHeld=!feed&&!me.focus&&!me.dead&&me.tool===3&&!(me.smoke>s.t);
+  const bookHeld=!feed&&!me.focus&&!me.dead&&me.tool===5&&!(me.smoke>s.t);
+  this.book.draw(this.r,cam.aspect,me,t,dt,bookHeld?0:-1,false,light+u.torch.value*.56,s.t);
   this.video.draw(this.r,cam.aspect,me,t,dt,videoHeld?hand(s,me):null,flicker,light+u.torch.value*.56);
   this.receiver.draw(this.r,cam.aspect,me,t,dt,radioHeld?hand(s,me):null,radioHeld&&powered(s,me)&&!flicker,light+u.torch.value*.56,s.t);
   this.cross.draw(this.r,cam.aspect,me,t,dt,crossHeld?hand(s,me)?.charges??null:null,false,light+u.torch.value*.56);
