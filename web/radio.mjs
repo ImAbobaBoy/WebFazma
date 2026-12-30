@@ -1,6 +1,40 @@
-import {clamp,dist,acoustic} from './logic.mjs';
+import {clamp,dist,acoustic,surfaceAt} from './logic.mjs';
+const bank={wood:0,concrete:1,tile:2,metal:3,earth:4};
 const reach={clink:6,hinge:6.5,glass:7,pencil:4.5,click:4.5,pour:3.5,tonic:2.7,scratch:5,breath:5.4,sing:7};
 export class Radio{
+ steps=new Map();
+ bootData=fetch('./assets/boots.wav').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null);
+ async loadSteps(){
+  const data=await this.bootData||await fetch('./assets/boots.wav').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null);
+  if(!data){console.warn('Missing boots.wav');return}
+  try{
+   const decoded=await this.ctx.decodeAudioData(data);
+   if(Math.abs(decoded.duration-12.5)<.01)this.boots=decoded;
+  }catch{console.warn('Failed to decode boots.wav')}
+ }
+ footfall(e,me,wall,d,pan){
+  if(!this.boots)return;
+  const ghost=e.k==='step',self=!ghost&&e.who===me.id;
+  const run=e.gait==='run',soft=e.gait==='crouch';
+  const radius=(ghost?18:run?12:soft?4.5:8.5)*(.62+.38*wall);
+  if(!self&&d>=radius)return;
+  const level=self?1:Math.pow(wall,.78)*(1-(d/radius)**2)**2/(1+(ghost?.042:.13)*d*d);
+  if(level<.005)return;
+  const key=ghost?'hunt':e.who,previous=this.steps.get(key);
+  const take=previous?(previous.take+1+Math.floor(Math.random()*4))%5:Math.floor(Math.random()*5);
+  const side=previous?-previous.side:1;
+  const material=surfaceAt(e);
+  this.steps.set(key,{take,side,material});
+  const a=this.ctx,source=a.createBufferSource(),filter=a.createBiquadFilter(),g=a.createGain(),p=a.createStereoPanner();
+  source.buffer=this.boots;
+  source.playbackRate.value=(ghost?.68:run?1.06:soft?.88:.94)+side*.012+(Math.random()-.5)*.045;
+  filter.type='lowpass';filter.Q.value=-3;
+  filter.frequency.value=(ghost?2900:soft?2100:run?7600:6200)*(.09+.91*wall)/(1+d*.095);
+  g.gain.value=(ghost?.84:run?.49:soft?.125:.335)*level*(.93+Math.random()*.12);
+  p.pan.value=self?side*.075:clamp(pan,-1,1);
+  source.connect(filter).connect(g).connect(p).connect(this.gain);
+  source.start(a.currentTime,(bank[material]*5+take)*.5,.5);
+ }
  volume(prefs){
   this.prefs=prefs;
   if(!this.ctx)return;
@@ -17,6 +51,7 @@ export class Radio{
  start(){
   if(this.ctx){this.ctx.resume();return}
   const a=this.ctx=new AudioContext();
+  this.loadSteps();
   const bus=(output,level=0)=>{
    const node=a.createGain();node.gain.value=level;node.connect(output);return node;
   };
@@ -73,8 +108,11 @@ export class Radio{
    case 'hinge':hit(164,0,.68,.26,900,326);hit(0,.01,.58,.41,391);hit(776,.06,.36,.078,1240,260);break;
    case 'power':hit(61,.1,.86,.54);hit(0,.04,.16,.78,410);break;
    case 'knock': for(let n of e.double?[0,.18]:[0]){hit(114,n,.38,.68,500,46);hit(0,n,.22,.92,511);hit(259,n+.04,.18,.18)}break;
-   case 'step':hit(82,0,.29,.53,450,29);hit(0,.03,.29,.56,420);break;
-   case 'walk':hit(0,0,.23,.24,345);hit(62,0,.12,.21);break;
+   case 'step':case 'walk':
+    if(this.boots)this.footfall(e,me,wall,d,pan);
+    else if(e.k==='step'){hit(82,0,.29,.53,450,29);hit(0,.03,.29,.56,420)}
+    else{hit(0,0,.23,.24,345);hit(62,0,.12,.21)}
+    break;
    case 'click':hit(0,0,.14,.42,2350);hit(372,.02,.065,.17);break;
    case 'tonic':
     for(const n of [.36,.76]){

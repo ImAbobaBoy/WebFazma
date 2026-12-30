@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {Link} from './web/link.mjs';
 import {MotionLog} from './web/motion.mjs';
 import {Controls,actions} from './web/controls.mjs';
+import {surfaceAt,rooms,floorTypes} from './web/station.mjs';
 import {incenseState,cabinetAt,disconnect,input,interference,grace,kinds,possible,spawns,doors,lockers,createGame,tick,act,clear,move,inside,room,reading,finish,hand,aim,sees,acoustic,lockerOf,ready} from './web/logic.mjs';
 let seed=622419;
 Math.random=()=>((seed=seed*16807%2147483647)/2147483647);
@@ -494,4 +495,18 @@ console.log('Table reach, thermal inertia, physical drops, motion history and in
  assert.equal(p.tonicUntil,undefined);
  assert.equal(hand(s,p).gear,9);
  console.log('Tonic respects full sanity, caps at 100, consumes once and yields to newly equipped gear');
+}
+{
+ // The pump room's map pin sits just inside the drain.
+ assert.deepEqual(rooms.map(([x,z])=>surfaceAt({x:x+.25,z})),floorTypes);
+ for(const [x,z,expected] of [[0,8,'wood'],[1.32,8,'earth'],[-11.33,-7,'metal'],[-11.15,-7,'concrete'],[0,-6.02,'tile'],[0,-5.98,'wood']])
+  assert.equal(surfaceAt({x,z}),expected);
+ const g=createGame(list,1,6),p=g.s.players.a;
+ const motion=(seq,walk,run=false)=>input(g,'a',{seq,x:p.x,z:p.z-(walk?.04:0),yaw:0,pitch:0,walk,run});
+ motion(1,true,true);motion(2,false);tick(g,.025);
+ motion(3,true);motion(4,false);tick(g,.025);
+ const steps=g.s.events.filter(e=>e.k==='walk');
+ assert.equal(steps.length,1);assert.equal(steps[0].gait,'run');
+ assert.equal(g.noise.filter(n=>n.reason==='бег').length,1);
+ console.log('Floor boundaries, short network steps and sprint cooldown OK');
 }

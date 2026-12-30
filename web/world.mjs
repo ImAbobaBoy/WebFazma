@@ -1,4 +1,6 @@
 import * as T from './vendor/three.js';
+import {size,charts} from './charts.mjs';
+import {grounds,deckHalf} from './station.mjs';
 import {detailStation,makeGear} from './models.mjs';
 import {MeterKit} from './emf.mjs';
 import {Camcorder} from './camcorder.mjs';
@@ -74,12 +76,18 @@ function printedSurface(map,lights,index){
 }
 const vert=`
 invariant gl_Position;
+#ifdef PAVING
+varying vec2 chart;
+#endif
 attribute vec3 tint;
 attribute float surface;
 varying vec3 pos,N,C;
 varying float mode;
 void main(){
  vec4 w=modelMatrix*vec4(position,1.);
+ #ifdef PAVING
+ chart=uv;
+ #endif
  pos=w.xyz; N=normalize((vec4(normalMatrix*normal,0.)*viewMatrix).xyz);C=tint;mode=surface;
  gl_Position=projectionMatrix*viewMatrix*w;
 }`;
@@ -135,6 +143,18 @@ float zone(vec3 p){
  return -1.;
 }
 uniform sampler2D grain;
+#ifdef PAVING
+varying vec2 chart;
+uniform sampler2D finishMap,reliefMap;
+uniform bool mapped;
+// Broad lamp reflections stretch at grazing angles. The beam itself shares
+// the eye position, so only very steep angles return a concentrated highlight.
+float sheen(vec3 n,vec3 eyeDir,vec3 l,float rough){
+ float h=max(dot(n,normalize(l-eyeDir)),0.);
+ float f=1.-clamp(-dot(eyeDir,n),0.,1.);
+ return (.10+.31*f*f)*(1.-rough)*pow(h,mix(105.,7.,rough));
+}
+#endif
 uniform float torch,night,uv,seconds;
 varying vec3 pos,N,C;
 varying float mode;
@@ -146,12 +166,23 @@ void main(){
  vec3 n=normalize(N);
  vec3 dir=pos-cameraPosition;
  float d=length(dir);
+ #ifdef PAVING
+ vec3 v=dir/d;
+ vec3 micro=texture2D(reliefMap,chart).rgb;
+ float grit=texture2D(grain,pos.xz*1.94).r;
+ float rough=mapped?clamp(micro.b,.18,.94):.72;
+ vec3 paint=mapped?texture2D(finishMap,chart).rgb:C;
+ paint*=1.+(grit-.5)*.084;
+ if(mapped)n=normalize(vec3((micro.r-.502)*2.,1.,(micro.g-.502)*2.));
+ vec3 gloss=vec3(0.);
+ #else
  vec2 tc=abs(n.y)>.55?pos.xz:(abs(n.x)>.55?pos.zy:pos.xy);
  float grit=texture2D(grain,tc*.27).r;
  float wood=texture2D(grain,tc*vec2(.31,3.2)).g;
  float stains=texture2D(grain,tc*.093).g;
  vec3 paint=C*(.68+grit*.31+stains*.25);
  if(mode>.5&&mode<1.5)paint*=.66+wood*.64;
+ #endif
  float beam=smoothstep(.91,.995,dot(normalize(dir),look));
  float disk=smoothstep(.937,.97,dot(normalize(dir),look));
  int idx=int(zone(pos));bool outside=idx<0;
@@ -166,6 +197,9 @@ void main(){
     float shade=occlusion(pos+n*.027,at,idx);
     vec3 hue=(idx==1||idx==5||idx==9)?vec3(.67,.89,.98):(idx==4||idx==2)?vec3(1.,.61,.3):vec3(1.,.81,.59);
     lum+=light(pos,n,at,hue,5.25)*shade;
+    #ifdef PAVING
+    gloss+=hue*shade*sheen(n,v,normalize(at-pos),rough)*1.48;
+    #endif
   }
   lum+=light(pos,n,vec3(0.,1.7,5.4),vec3(.36,.54,.58),.32);
   lum+=vec3(.022,.035,.057)*smoothstep(4.,12.,abs(pos.x));
@@ -183,8 +217,15 @@ void main(){
  }
  lum+=(beam*.8+disk*.2)*(.22+.78*abs(dot(n,normalize(dir))))*(torch*vec3(.98,.96,.89)*1.69+uv*vec3(.53,.18,1.9))/(1.+.074*d*d);
  vec3 col=paint*lum;
+ #ifdef PAVING
+ if(outside)gloss+=vec3(.93,.68,.38)*sheen(n,v,normalize(vec3(0.,2.57,5.84)-pos),rough);
+ col+=gloss+sheen(n,v,-v,rough)*beam*(torch*vec3(1.,.98,.93)+uv*vec3(.37,.13,.8));
+ // Roll off bright ceramic highlights without flattening the dark parts.
+ vec3 excess=max(col-.68,0.);
+ col=min(col,vec3(.68))+excess/(1.+excess*3.125);
+ #else
  if(mode>1.5)col=C;
- if(pos.y<.01&&outside)col+=vec3(.42,.19,.055)*pow(max(0.,1.-abs(pos.x)*.54+grit*.15),4.)*.34;
+ #endif
  col=mix(col,vec3(.067,.115,.155),smoothstep(8.,32.,d)*.94);
  if(night>.5){
   float exposure=dot(col+paint*.27,vec3(.43,1.19,.37));
@@ -281,6 +322,48 @@ class Builder{
  }
 }
 const lamps=rooms.flatMap(([x,z],i)=>(i===4?[-3,3]:i===6?[-.96,.96]:i===9?[-5,0,5]:[0]).map(offset=>({x:x+(i===4?0:offset),z:z+(i===4?offset:0),i})));
+// One draw for all floor surfaces. Chart borders are dilated during baking.
+function paving(parent,lights){
+ const geo=new T.BufferGeometry(),points=[],coords=[],indices=[],normals=[],tints=[];
+ [...zones,grounds].forEach(([a,b,c,d],i)=>{
+  const [x,y,w,h]=charts[i],color=floors[i]??0x403d31;
+  function panel(left,right,front,back,y0=.0004,y1=y0){
+   const j=points.length/3;
+   for(const [px,pz,py] of [[left,front,y0],[left,back,y1],[right,back,y1],[right,front,y0]]){
+    points.push(px,py,pz);
+    coords.push((x+w*(px-a)/(c-a))/size,(y+h*(pz-b)/(d-b))/size);
+    normals.push(0,1,0);
+    tints.push(color>>16,(color>>8)&255,color&255);
+   }
+   indices.push(j,j+1,j+2,j,j+2,j+3);
+  }
+  if(i!==yard)return panel(a,c,b,d);
+  panel(a,-deckHalf,b,d);panel(deckHalf,c,b,d);
+  for(let z=b;z<d;z+=.28){
+   const end=Math.min(d,z+.28);
+   panel(-deckHalf,deckHalf,z,z+.012,.0004,.0055);
+   panel(-deckHalf,deckHalf,z+.012,end-.012,.0055);
+   panel(-deckHalf,deckHalf,end-.012,end,.0055,.0004);
+  }
+ });
+ geo.setIndex(indices);
+ geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
+ geo.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+ geo.setAttribute('tint',new T.Uint8BufferAttribute(tints,3,true));
+ geo.setAttribute('uv',new T.Float32BufferAttribute(coords,2));
+ const loader=new T.TextureLoader(),mapped={value:false};
+ let count=0;
+ const load=name=>{
+  const map=loader.load('./assets/'+name+'.webp',()=>{mapped.value=++count===2});
+  map.flipY=false;map.anisotropy=4;
+  return {value:map};
+ };
+ const uniforms={...lights,mapped,finishMap:load('station'),reliefMap:load('relief')};
+ const mat=new T.ShaderMaterial({defines:{PAVING:1},uniforms,vertexShader:vert,fragmentShader:frag});
+ const ground=mesh(parent,geo,mat);
+ ground.matrixAutoUpdate=false;
+ return ground;
+}
 function landscape(parent,mat){
  const batches=Array.from({length:shared+1},()=>new Builder());
  const b=new Builder(batches),box=(...a)=>b.add(cube,...a),cone=new T.ConeGeometry(1,1,8),pipe=new T.CylinderGeometry(1,1,1,10);
@@ -291,7 +374,10 @@ function landscape(parent,mat){
   return front;
  }
  let n=80271;const rnd=()=>((n=n*16807%2147483647)/2147483647);
- box(0,-.13,0,120,.2,120,0x38423e);
+ // Leave the central ground open under the station to avoid overdraw.
+ for(const side of [-1,1])box(side*33.9,-.13,0,52.2,.2,120,0x38423e);
+ box(0,-.13,36.2,15.6,.2,47.6,0x38423e);
+ box(0,-.13,-27.5,15.6,.2,65,0x38423e);
  for(let i=0;i<104;i++){
   const ang=rnd()*PI*2,r=10+rnd()*19,x=Math.cos(ang)*r,z=Math.sin(ang)*r,h=5+10*rnd();
   if((Math.abs(x)<11&&z>5&&z<21)||(x>-16&&x<17&&z<6))continue;
@@ -303,20 +389,11 @@ function landscape(parent,mat){
   if(Math.abs(x)<1.47||z<5.42)continue;
   for(let k=0;k<3;k++)box(x,.06,z,.032,rnd()*.43+.2,.016,0x47513a,0,.2,rnd()*3,rnd()*2-1);
  }
- for(let i=0;i<24;i++)box(0,-.012,5.15+i*.28,2.55,.035,.267,0x635742+Math.floor(rnd()*16)*0x010101,1);
- // Each wing has its own floor finish and ceiling joists.
+ // Ceiling joists.
  zones.forEach(([a,b,c,d],i)=>{
   const w=c-a,h=d-b,x=(a+c)*.5,z=(b+d)*.5,boards=[0,2,3,8].includes(i);
   box(x,3.085,z,w+.14,.17,h+.14,0x928875);
   for(let n=a+.42;n<c;n+=1.55)box(n,2.966,z,.119,.162,h,boards?0x392d24:0x303b40,1);
-  const rows=Math.ceil(h/(boards?.2:i===5||i===7?.44:1.04)),cols=boards?1:Math.ceil(w/(i===5||i===7?.44:1.1));
-  for(let r=0;r<rows;r++)for(let j=0;j<cols;j++){
-   const k=i===7&&(r+j)%2===0?0xb7aa8c:floors[i];
-   box(a+(j+.5)*w/cols,-.033,b+(r+.5)*h/rows,w/cols-.005,.067,h/rows-.004,k+Math.floor(rnd()*10)*0x010101,boards?1:0);
-  }
-  if(i>=4&&i!==8){
-   for(const side of [-1,1])box(x+side*(w/2-.36),.006,z,.068,.005,h-.4,i===5?0xddd4b2:0xb38a43);
-  }
  });
  for(const [x,z,w,d] of wall){
   const hor=w>d;
@@ -677,6 +754,7 @@ export class World{
   u.doorLines={value:panels.map(i=>edges[i])};
   u.heading={value:[vec(),vec(),vec()]};
   const station=new T.ShaderMaterial({uniforms:u,vertexShader:vert,fragmentShader:frag});
+  this.paving=paving(sc,u);
   this.batches=landscape(sc,station);
   this.bench=new Workbench(sc,station);
   this.meters=new MeterKit();this.ir=new MeterKit('ir-550');this.cross=new MeterKit('vesper');

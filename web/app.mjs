@@ -1,6 +1,7 @@
 import {zones,wall,doors,props,interference,clues,kinds,powered,aim,rooms,ready,possible,createGame,finish,tick,act,input,move,inside,reading,clamp,disconnect,placement,hand,deployables,sprintSpeed} from './logic.mjs';
 import {World} from './world.mjs';
 import {Radio} from './radio.mjs';
+import {gaitOf,stepPeriod} from './logic.mjs';
 import {Link} from './link.mjs';
 import {device,pockets} from './instruments.mjs';
 import {Controls,Settings} from './controls.mjs';
@@ -94,6 +95,7 @@ function start(){
 function sendState(){if(!solo())net.broadcast({k:'state',s:game.s})}
 function enter(state){
  movedAt=stamp=performance.now();
+ lastFoot=-Infinity;radio.steps.clear();
  run=3;recover=lastBeep=lastEvent=lastMove=0;
  s=state;me={...s.players[net.id]};choice=-1;log.fill(0);history=new MotionLog();
  $('menu').hidden=true;$('device').hidden=$('reticle').hidden=false;
@@ -338,7 +340,7 @@ window.addEventListener(window.PointerEvent?'pointermove':'mousemove',e=>{
 });
 // Position is local. Consume elapsed time once, whether the next consumer
 // is a rendered frame or a simulation tick. Only the tick sends movement.
-let movedAt=0;
+let movedAt=0,lastFoot=-Infinity;
 function moveLocal(ms){
  if(ms<=movedAt)return;
  const dt=Math.min(.21,(ms-movedAt)/1000),now=ms/1000;
@@ -358,6 +360,12 @@ function moveLocal(ms){
   move(a,(x*Math.cos(a.yaw)+z*Math.sin(a.yaw))*amount,(z*Math.cos(a.yaw)-x*Math.sin(a.yaw))*amount,!!s.hunt&&inside(a)&&!a.dead,a.dead?null:s);
   if(!a.dead&&s.hunt&&!inside(old)&&inside(a))Object.assign(a,old);
   if(a.x===old.x&&a.z===old.z)a.walk=a.run=false;
+  // Play the local heel at the point of contact. The host still controls AI
+  // hearing and broadcasts steps for the other players.
+  if(a.walk&&!a.dead&&now-lastFoot>=stepPeriod(a)){
+   radio.play({k:'walk',who:a.id,x:a.x,z:a.z,gait:gaitOf(a)},a,s);
+   lastFoot=now;
+  }
  }
 }
 function advance(dt,now){
@@ -371,7 +379,10 @@ function advance(dt,now){
  const fail=interference(s,a);
  if(fail&&!a.failed&&(a.lamp||powered(s,a)&&a.tool<5))radio.play({...a,k:'buzz'},a);
  a.failed=fail;
- for(const event of s.events)if(event.id>lastEvent){radio.play(event,a,s);lastEvent=event.id}
+ for(const event of s.events)if(event.id>lastEvent){
+  if(event.k!=='walk'||event.who!==a.id)radio.play(event,a,s);
+  lastEvent=event.id;
+ }
  if(a.tool===0&&!a.dead){
   const {emf}=reading(s,a);
   if(emf>1&&now-lastBeep>1/emf){radio.play({...a,k:'beep'},a);lastBeep=now}

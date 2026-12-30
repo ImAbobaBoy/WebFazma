@@ -14,6 +14,8 @@ export const slotsCount=4;
 export const protection=3;
 export const projectorRadius=2.23;
 export const sprintSpeed=3.35;
+export const gaitOf=p=>p.run?'run':p.crouch?'crouch':'walk';
+export const stepPeriod=p=>p.run?.32:p.crouch?.79:.54;
 export const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export const norm=(x,y)=>Math.atan2(Math.sin(x-y),Math.cos(x-y));
 export const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
@@ -413,6 +415,7 @@ export function act(game,id,m){
 export function input(game,id,m,local=false){
  const {s}=game,p=s.players[id];if(!p||p.dead||s.done)return;
  if(![m.x,m.z,m.yaw,m.pitch].every(Number.isFinite))return;
+ const x=p.x,z=p.z;
  if(local){
   // This player's individual steps were already collision tested by the render loop.
   p.x=m.x;p.z=m.z;
@@ -428,6 +431,12 @@ export function input(game,id,m,local=false){
  }
  p.yaw=m.yaw;p.pitch=clamp(m.pitch,-1.5,1.5);p.crouch=!!m.crouch;p.lamp=!!m.lamp;
  p.voice=!!m.voice;p.radioTalk=!!m.radioTalk;p.walk=!!m.walk;p.run=p.walk&&!!m.run;
+ // A relay can deliver both movement and stop before the next host tick.
+ // Keep one validated landing and its gait, still subject to the host cooldown.
+ if(!local&&p.walk&&(x!==p.x||z!==p.z)&&!(p.nextStep>s.t)){
+  const pending=game.landings??=new Map();
+  if(!pending.has(id))pending.set(id,{id,x:p.x,z:p.z,run:p.run,crouch:p.crouch});
+ }
 }
 export function eventPos(s,m){
  if(m.surface==='door')return along(leaf(m.index,s.doors[m.index].at),.76);
@@ -699,9 +708,12 @@ export function tick(game,dt){
  }
  for(const p of alive){
   const i=room(p),hidden=lockerOf(s,p)>=0;
-  if(p.walk&&!(p.nextStep>t)){
-   emit(game,'walk',p,{who:p.id});p.nextStep=t+(p.run?.32:p.crouch?.79:.54);
-   if(p.run)noise(game,p,4.4,'бег');
+  const contact=game.landings?.get(p.id);
+  if(contact)game.landings.delete(p.id);
+  if((contact||p.walk)&&!(p.nextStep>t)){
+   const foot=contact||p;
+   emit(game,'walk',foot,{who:p.id,gait:gaitOf(foot)});p.nextStep=t+stepPeriod(foot);
+   if(foot.run)noise(game,foot,4.4,'бег');
   }
   if(!(p.nextNoise>t)){
    if(p.voice||p.radioTalk)noise(game,p,hidden?3.5:9,p.radioTalk?'рацию':'голос');

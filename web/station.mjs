@@ -18,6 +18,16 @@ export function room(p){
  return -1;
 }
 export const inside=p=>room(p)>=0;
+// The baker and footstep picker share the deck edges and the steel drain.
+export const grounds=[-7.8,5,7.8,12.4],deckHalf=1.275;
+export const drain={x:-11.33,z:-6.38,halfWidth:.136,length:11.44};
+export const floorTypes=['wood','concrete','wood','wood','concrete','tile','metal','tile','wood','tile','metal'];
+export function surfaceAt(p){
+ const i=room(p);
+ if(i<0)return Math.abs(p.x)<deckHalf&&p.z>=grounds[1]&&p.z<=grounds[3]?'wood':'earth';
+ if(i===4&&Math.abs(p.x-drain.x)<drain.halfWidth&&Math.abs(p.z-drain.z)<drain.length/2)return 'metal';
+ return floorTypes[i];
+}
 export const panel={x:-.86,z:4.15,y:1.55};
 export const doors=[
  [-1.35,2.2,-1,0,1],[1.35,2.2,1,0,-1],[-1.35,-2.36,-1,0,1],[1.35,-4.01,1,0,-1],

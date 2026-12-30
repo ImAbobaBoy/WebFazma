@@ -5,12 +5,15 @@ const {randomBytes,createHash} = require('crypto');
 const {WebSocketServer,WebSocket} = require('ws');
 const files={'/':'text/html','/ui.css':'text/css','/vendor/three.js':'text/javascript','/vendor/LICENSE.txt':'text/plain'};
 for(const name of ['app','world','radio','logic','link','instruments','station','models','controls','motion','emf','grip','camcorder','projector','incense','tonic','tonic-pose']) files['/'+name+'.mjs']='text/javascript';
-const models=new Map();
-for(const name of ['emf-05','ir-550','vesper','tr-204','v-124','folio','l-96','salt','incense','tonic','uv-365']){
-const path='/assets/'+name+'.glb';
-const emf=readFileSync(__dirname+'/web'+path);
-const modelTag='"'+createHash('sha256').update(emf).digest('hex')+'"';
-models.set(path,{emf,modelTag});
+files['/charts.mjs']='text/javascript';
+const assets=new Map();
+const models=['emf-05','ir-550','vesper','tr-204','v-124','folio','l-96','salt','incense','tonic','uv-365'];
+const mime={glb:'model/gltf-binary',webp:'image/webp',wav:'audio/wav'};
+for(const name of [...models.map(n=>n+'.glb'),'station.webp','relief.webp','boots.wav']){
+ const path='/assets/'+name;
+ const data=readFileSync(__dirname+'/web'+path);
+ const tag='"'+createHash('sha256').update(data).digest('hex')+'"';
+ assets.set(path,{data,tag,type:mime[name.split('.').pop()]});
 }
 const srv=createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
@@ -21,14 +24,14 @@ const srv=createServer((req,res)=>{
   let url=req.url.split('?')[0];
   if(url==='/favicon.ico'){res.writeHead(204);res.end();return}
   if(url==='/health'){res.end('zaton-ok');return}
-  if(models.has(url)){
-    const {emf,modelTag}=models.get(url);
+  if(assets.has(url)){
+    const {data,tag,type}=assets.get(url);
     res.setHeader('Cache-Control','public, no-cache');
-    res.setHeader('ETag',modelTag);
-    if(req.headers['if-none-match']===modelTag){res.writeHead(304);res.end();return}
-    res.setHeader('Content-Type','model/gltf-binary');
-    res.setHeader('Content-Length',emf.length);
-    res.end(req.method==='HEAD'?undefined:emf);return;
+    res.setHeader('ETag',tag);
+    if(req.headers['if-none-match']===tag){res.writeHead(304);res.end();return}
+    res.setHeader('Content-Type',type);
+    res.setHeader('Content-Length',data.length);
+    res.end(req.method==='HEAD'?undefined:data);return;
   }
   if(!Object.prototype.hasOwnProperty.call(files,url)){res.writeHead(404);res.end();return}
   readFile(__dirname+'/web/'+(url==='/'?'index.html':url.slice(1)),(err,data)=>{
