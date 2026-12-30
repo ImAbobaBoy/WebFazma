@@ -1,6 +1,6 @@
 import * as T from './vendor/three.js';
 
-// Only the portion of the operator's right glove inside the view frustum.
+// Only the portions of the operator's gloves inside the view frustum.
 // Sections follow the asymmetric flexed joints in the meter's local mm space.
 // Width, depth and the pressure creases vary independently along each digit.
 export function makeGrip(light,fibre,model='emf-05'){
@@ -37,7 +37,38 @@ export function makeGrip(light,fibre,model='emf-05'){
    }
   }
  }
- if(model==='incense'){
+ if(model==='tonic'){
+  pad([[124,-139,1,29,30],[76,-83,3,33,28],[49,-53,0,29,26],
+   [37,-32,-6,24,21],[32,-14,-9,16,16],[29,-3,-12,10,9],[26,1,-14,.2,.2]],[1,0,0],149,96,false);
+  for(let i=0;i<3;i++){
+   const y=1-i*16;
+   pad([[33,y-6,-9,.2,.2],[24,y-6,-18,10,10],[9,y-4,-26,10,9],
+    [-10,y,-26,9,9],[-23,y+1,-16,9,9],[-27,y+2,-3,8.5,8],
+    [-26,y+3,6,8,7.5],[-24,y+3,11,7,6],[-22,y+3,14,4.7,4.2],[-21,y+3,15.4,.3,.3]],
+    [0,1,0],86,48,false);
+  }
+  pad([[49,-55,4,19,19],[43,-39,12,17,17],[36,-29,14,15,14],
+   [31,-21,15,12,12],[26,-16,16,11,11],[22,-11,19,9,10],[17,-10,21,6,7],[14,-10,22,.2,.2]],
+   [0,0,1],81,51,true);
+ }else if(model==='tonic-cap'){
+  // Left hand, around the lid's local spindle. Thumb in front, index
+  // and middle finger curled over the reverse side of the cap.
+  pad([[-490,-215,9,38,38],[-302,-115,15,31,34],[-171,-43,12,33,30],[-94,-4,6,31,28],
+   [-61,11,-4,27,26],[-47,14,-9,21,21],[-34,16,-14,13,16],[-24,16,-16,.2,.2]],
+   [0,0,1],242,165,false);
+  pad([[-65,3,7,18,19],[-52,2,13,16,16],[-42,2,14,13,14],
+   [-34,1,14,12,12],[-29,1,15,10,11],[-25,0,16,9,9],[-21,-1,18,7,6],
+   [-17,-1,19,.2,.2]],[0,0,1],54,30,true);
+  pad([[-42,15,-9,11,12],[-26,18,-16,11,11],[-8,16,-24,10,10],
+   [9,13,-24,10,9],[22,9,-15,9,9],[29,5,-4,8,8],[28,3,5,7,7],
+   [26,2,9,.2,.2]],[0,1,0],89,57,false);
+  for(let i=0;i<3;i++){
+   const h=i*14;
+   pad([[-68-i*5,8-h*.47,-3,.4,.4],[-57-i*5,9-h*.73,-9,10,10],[-45-i*5,6-h,-17,10,11],[-29-i*6,4-h,-26,10,10],
+    [-11-i*8,2-h,-30,9,9],[1-i*9,1-h,-26,8,8],[8-i*10,1-h,-24,.2,.2]],
+    [0,1,0],68,42,false);
+  }
+ }else if(model==='incense'){
   // Grip the exposed stems just below the stamp.
   pad([[81,-158,20,34,32],[56,-114,12,34,31],[41,-87,0,31,29],
    [33,-63,-4,25,24],[28,-43,-8,19,17],[25,-32,-11,11,12],
@@ -217,9 +248,13 @@ export function makeGrip(light,fibre,model='emf-05'){
   norm.setXYZ(a,axis.x,axis.y,axis.z);norm.setXYZ(b,axis.x,axis.y,axis.z);
  }
  const material=new T.ShaderMaterial({
-  uniforms:{light,fibre:{value:fibre}},
+  defines:model==='tonic-cap'?{TWIST:1}:{},
+  uniforms:{light,fibre:{value:fibre},wrist:{value:0}},
   vertexShader:`
    attribute float contact;
+   #ifdef TWIST
+   uniform float wrist;
+   #endif
    varying vec2 coord;
    varying float shade;
    varying vec3 nrm,p;
@@ -227,8 +262,18 @@ export function makeGrip(light,fibre,model='emf-05'){
     shade=contact;
     p=position;
     coord=uv;
-    nrm=normalize(normalMatrix*normal);
-    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    vec3 surface=position,n=normal;
+    #ifdef TWIST
+    // Let the fingers turn around the cap without swinging the elbow
+    // around its axis. Blend out that rotation beyond the wrist.
+    float a=wrist*smoothstep(.058,.136,-position.x);
+    mat2 bend=mat2(cos(a),sin(a),-sin(a),cos(a));
+    vec2 joint=vec2(-.063,.004);
+    surface.xz=joint+bend*(position.xz-joint);
+    n.xz=bend*n.xz;
+    #endif
+    nrm=normalize(normalMatrix*n);
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(surface,1.);
    }`,
   fragmentShader:`
    uniform sampler2D fibre;

@@ -56,6 +56,9 @@ const vertexShader=`
  attribute float channel;
  uniform float press;
  uniform float level;
+ #ifdef TONIC
+ uniform mat4 motion[11];
+ #endif
  #ifdef VIDEO
  uniform float fold;
  #endif
@@ -103,6 +106,16 @@ const vertexShader=`
   viewPos=v.xyz;
   viewNormal=normalMatrix*normal;
   viewTangent=vec4(normalMatrix*tangent.xyz,tangent.w);
+  #ifdef TONIC
+  if(level>0.&&channel>.5&&channel<11.5){
+   mat4 pose=motion[int(channel)-1];
+   localPos=(pose*vec4(position,1.)).xyz;
+   v=modelViewMatrix*vec4(localPos,1.);
+   viewPos=v.xyz;
+   viewNormal=normalMatrix*mat3(pose)*normal;
+   viewTangent.xyz=normalMatrix*mat3(pose)*tangent.xyz;
+  }
+  #endif
   #ifdef VIDEO
   if(channel>1.5&&channel<3.5){
    vec2 pivot=vec2(-.0317,-.029);
@@ -154,7 +167,7 @@ const fragmentShader=`
   vec3 T=normalize(viewTangent.xyz-base*dot(viewTangent.xyz,base));
   vec3 B=cross(base,T)*viewTangent.w;
   vec3 N=normalize(mat3(T,B,base)*vec3(.69*D.xy,max(D.z,.2)));
-  #ifdef SALT
+  #if defined(SALT) || defined(TONIC)
   if(!gl_FrontFacing)N=-N;
   #endif
   vec3 V=normalize(-viewPos),R=reflect(-V,N);
@@ -172,7 +185,22 @@ const fragmentShader=`
   vec3 ambient=vec3(.274,.285,.32)+.86*sat(dot(key,N))*vec3(1.,.945,.862)+.23*max(N.x,0.)*vec3(.72,.86,1.);
   vec3 c=(A*ambient*(1.-metal*.92)+F*refl)*illumination*ao;
   float alpha=1.;
-  #ifdef INCENSE
+  #ifdef TONIC
+  if(part>11.5){
+   float wall=pow(side,2.4);
+   float rim=smoothstep(.018,.029,localPos.y)+1.-smoothstep(-.037,-.032,localPos.y);
+   float sheen=soft+edge+upper+small;
+   float inner=1.-smoothstep(.017,.019,length(localPos.xz));
+   vec3 tint=A*vec3(1.,.98,.49)*(.55+.55*ambient);
+   alpha=clamp(.42+.35*wall+.15*rim+.35*sheen,.39,.95);
+   c=(tint*(1.-.56*wall)+refl*(.087+.15*wall))*illumination;
+   c*=1.-.44*inner;
+  }else if(part>1.5){
+   c*=mix(.9,1.13,smoothstep(.012,.034,localPos.y));
+  }else if(part<.5&&!gl_FrontFacing){
+   c=vec3(.44,.298,.148)*illumination;
+  }
+  #elif defined(INCENSE)
   if(part>.5){
    vec3 mm=localPos*1000.;
    float r=length(mm.xz);
@@ -361,6 +389,19 @@ export function meterMesh(asset,detail=0){
  if(asset.laser)m.defines={LASER:1};
  if(asset.salt)m.defines={SALT:1};
  if(asset.incense)m.defines={INCENSE:1};
+ if(asset.tonic){
+  m.defines={TONIC:1};m.side=T.DoubleSide;
+  m.uniforms.motion={value:Array.from({length:11},()=>new T.Matrix4())};
+  const {opaque,amber}=asset.layers[detail];
+  const bottle=new T.Mesh(opaque,m),wall=new T.Mesh(amber,m.clone());
+  bottle.name='Tonic';wall.name='Amber';
+  wall.material.uniforms=m.uniforms;
+  wall.material.side=T.FrontSide;
+  wall.material.transparent=true;wall.material.depthWrite=false;
+  wall.userData.meter=bottle.userData.meter=true;
+  bottle.add(wall);
+  return bottle;
+ }
  if(asset.book)m.defines={FOLIO:1};
  if(asset.ir){m.defines={IR:1};screen(m)}
  if(asset.cross)m.defines={VESPER:1};

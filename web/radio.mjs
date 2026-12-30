@@ -1,5 +1,5 @@
 import {clamp,dist,acoustic} from './logic.mjs';
-const reach={clink:6,hinge:6.5,glass:7,pencil:4.5,click:4.5,pour:3.5,scratch:5,breath:5.4,sing:7};
+const reach={clink:6,hinge:6.5,glass:7,pencil:4.5,click:4.5,pour:3.5,tonic:2.7,scratch:5,breath:5.4,sing:7};
 export class Radio{
  volume(prefs){
   this.prefs=prefs;
@@ -76,6 +76,17 @@ export class Radio{
    case 'step':hit(82,0,.29,.53,450,29);hit(0,.03,.29,.56,420);break;
    case 'walk':hit(0,0,.23,.24,345);hit(62,0,.12,.21);break;
    case 'click':hit(0,0,.14,.42,2350);hit(372,.02,.065,.17);break;
+   case 'tonic':
+    for(const n of [.36,.76]){
+     hit(0,n,.23,.095,2100);hit(490,n+.04,.12,.026,1450,270);
+     hit(0,n+.21,.06,.15,3350);
+    }
+    hit(690,1.08,.067,.067,2530,480);
+    for(let i=0;i<10;i++){
+     const n=1.69+i*.049;
+     hit(0,n,.059,.11,3900);hit(1030+i%3*192,n,.05,.024,3150);
+    }
+    hit(0,2.29,.21,.16,545);hit(129,2.31,.13,.06,670,77);break;
    case 'pour':for(let i=0;i<12;i++)hit(0,.27+i*.049,.14,.12-.005*i,2600+Math.random()*1800);break;
    case 'static':hit(0,0,1.55,.32,1800);hit(890,0,.09,.15);break;
    case 'answer':for(const i of [0,1,2]){hit(112+i*28,.47+i*.26,.46,.34,900,53);hit(343+i*48,.48+i*.26,.44,.13,600,114);hit(0,.46+i*.26,.4,.42,658+i*190)}break;

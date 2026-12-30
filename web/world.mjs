@@ -3,6 +3,7 @@ import {detailStation,makeGear} from './models.mjs';
 import {MeterKit} from './emf.mjs';
 import {Camcorder} from './camcorder.mjs';
 import {Projector} from './projector.mjs';
+import {Tonic} from './tonic.mjs';
 import {incenseState,hand,protectedAt,placement,protection,norm,grace,zones,arches,floors,wallColors,interference,reading,rooms,doors,switches,wall,props,dist,room,inside,clamp,leaf,along,lockers,windows,powered,lockerOf,gear,sees} from './logic.mjs';
 const PI=Math.PI;
 const vec=(...p)=>new T.Vector3(...p);
@@ -540,7 +541,7 @@ class Workbench{
   this.station=station;this.root=new T.Group();scene.add(this.root);
   this.models=[];this.copies=[];
   for(let k=0;k<gear.length;k++){
-   if(k===0||k>=2&&k<=9)continue;
+   if(k!==1)continue;
    const source=floorItem({gear:k,setup:false}),b=new Builder();
    source.updateMatrixWorld();
    source.traverse(m=>{
@@ -702,7 +703,8 @@ export class World{
   this.projector=new Projector();
   this.salt=new MeterKit('salt');
   this.incense=new MeterKit('incense');
-  this.equipment=[this.meters,null,this.ir,this.video,this.receiver,this.book,this.projector,this.cross,this.incense,this.salt];
+  this.tonic=new Tonic();
+  this.equipment=[this.meters,null,this.ir,this.video,this.receiver,this.book,this.projector,this.cross,this.incense,this.salt,this.tonic];
   this.footprint=new Footprint(sc);
   function fitting(x,y,z,w,h,d,color){
    const b=new Builder();b.add(cube,0,0,0,w,h,d,color);
@@ -940,6 +942,7 @@ export class World{
     leg.rotation.x=q.walk&&!q.dead?(j===0?1:-1)*.45*Math.sin(t*10):0;
     f.userData.arms[j].rotation.x=-leg.rotation.x*.62;
    });
+   this.tonic.carried(f,q,s.t);
    this.ir.carried(f,!q.dead&&q.tool===2&&!(q.smoke>s.t)?(reading(s,q).temp??-999):null,q.crouch);
    this.cross.carried(f,!q.dead&&q.tool===7&&!(q.smoke>s.t)?hand(s,q)?.charges??null:null,q.crouch);
    this.receiver.carried(f,!q.dead&&q.tool===4&&!(q.smoke>s.t)?hand(s,q):null,q.crouch,s.t,q.tool===4&&interference(s,q));
@@ -1003,6 +1006,7 @@ export class World{
   this.r.render(scene,cam);
   const held=!feed&&!me.focus&&!me.dead&&me.tool===0&&!(me.smoke>s.t);
   const light=inside(me)?(u.activeLight.value[room(me)] ? .62 : .074):.51;
+  this.tonic.draw(this.r,cam.aspect,me,t,dt,light+u.torch.value*.56,s.t,feed||me.focus);
   const saltHeld=!feed&&!me.focus&&!me.dead&&me.tool===9&&!(me.smoke>s.t);
   this.incense.draw(this.r,cam.aspect,me,t,dt,feed||me.focus?-1:incenseState(me,s.t),false,light+u.torch.value*.56);
   this.salt.draw(this.r,cam.aspect,me,t,dt,saltHeld?hand(s,me):null,false,light+u.torch.value*.56,s.t);

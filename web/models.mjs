@@ -94,13 +94,6 @@ export function makeGear(o,{mesh,block,rect,basic,canvasMat,plaque}){
     strip.visible=strip.count>0&&!(i===1&&spill.broken);
    });
   };
- }else{
-  const r=.065;
-  cylinder(0,r,0,r,.262,0x70422b,true);
-  cylinder(0,r,-.145,r*.69,.077,0x39211b,true);
-  cylinder(0,r,-.187,r*.71,.04,0xc7933b,true);
-  cylinder(0,r,0,r+.002,.151,0xd9c699,true);
-  box(0,r*2+.004,0,.078,.014,.022,0x9b2f26);box(0,r*2+.005,0,.021,.015,.076,0x9b2f26);
  }
  return root;
 }

@@ -106,7 +106,7 @@ function resetLobby(){
 }
 function updateLocal(){
  const a=s.players[net.id];if(!a)return;
- Object.assign(me,{san:a.san,dead:a.dead,slots:a.slots,slot:a.slot,tool:a.tool,smoke:a.smoke,radio:a.radio,answer:a.answer});
+ Object.assign(me,{san:a.san,dead:a.dead,slots:a.slots,slot:a.slot,tool:a.tool,smoke:a.smoke,tonicUntil:a.tonicUntil,radio:a.radio,answer:a.answer});
  history.receive(s,me,a,lead());
  if(me.dead){me.tool=-1;me.lamp=false;feed=null}
  if(open==='journal'&&!s.done&&journalKey()!==journalStamp)journal();
@@ -396,7 +396,7 @@ function frame(now){
  const optic=cam||me.tool===3&&powered(s,me);
  const screen=$('device'),dot=$('reticle'),weather=$('weather'),monitor=$('monitor');
  const hide=!!cam||me.focus;
- const hideFlat=hide||me.smoke>s.t||!!world.equipment[me.tool]&&!(me.tool===3&&world.video.failed);
+ const hideFlat=hide||me.smoke>s.t||me.tonicUntil>s.t||!!world.equipment[me.tool]&&!(me.tool===3&&world.video.failed);
  if(screen.hidden!==hideFlat)screen.hidden=hideFlat;
  if(dot.hidden!==!!cam)dot.hidden=!!cam;
  if(!hideFlat)device(screen,s,me,now/1000);

@@ -473,3 +473,25 @@ console.log('Table reach, thermal inertia, physical drops, motion history and in
  assert(!p.slots.includes(8));
  console.log('Incense consumed once, continues after slot change, expires after five seconds');
 }
+{
+ const game=createGame(list,0,6),{s}=game,p=s.players.a;
+ take(game,10);
+ const vial=hand(s,p);
+ action(game,'use');
+ assert.equal(vial.state,'hand');
+ assert.equal(p.tonicUntil,undefined);
+ advance(game,.4);
+ p.san=85;action(game,'use');
+ const end=p.tonicUntil;
+ assert(end>s.t+2.4&&end<s.t+3);
+ assert.equal(p.san,100);assert.equal(vial.state,'spent');
+ assert.equal(JSON.parse(JSON.stringify(s)).players.a.tonicUntil,end);
+ advance(game,.45);
+ action(game,'use');action(game,'drop');
+ assert.equal(vial.state,'spent');assert.equal(p.tonicUntil,end);
+ assert.equal(s.events.filter(e=>e.k==='tonic').length,1);
+ take(game,9);
+ assert.equal(p.tonicUntil,undefined);
+ assert.equal(hand(s,p).gear,9);
+ console.log('Tonic respects full sanity, caps at 100, consumes once and yields to newly equipped gear');
+}

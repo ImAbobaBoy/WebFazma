@@ -36,9 +36,10 @@ export function lockerOf(s,p){
 }
 export const deployables=[3,5,6,7,9];
 const incenseDuration=5;
+export const tonicDuration=2.74;
 // The item is spent at ignition. Follow the owner's timer even after a slot change.
 export function incenseState(player,time){
- if(player.dead)return -1;
+ if(player.dead||player.tonicUntil>time)return -1;
  if(player.smoke>time)return Math.max(.001,1-(player.smoke-time)/incenseDuration);
  return player.tool===8?0:-1;
 }
@@ -294,6 +295,7 @@ function animateCups(game){
 }
 function setSlot(s,p,n){
  p.slot=n;p.tool=hand(s,p)?.gear??-1;
+ if(p.tool>=0)delete p.tonicUntil;
 }
 function remove(s,p,o,where){
  o.state=where;p.slots[p.slot]=-1;setSlot(s,p,p.slot);
@@ -401,7 +403,10 @@ export function act(game,id,m){
     emit(game,'answer',p);item.replyUntil=p.answer=t+2.3;
   }
  }
- if(p.tool===10&&p.san<100){p.san=Math.min(100,p.san+30);remove(s,p,item,'spent');emit(game,'click',p)}
+ if(p.tool===10&&p.san<100){
+  p.san=Math.min(100,p.san+30);remove(s,p,item,'spent');
+  p.tonicUntil=t+tonicDuration;emit(game,'tonic',p);
+ }
  if(p.tool===8&&!(p.smoke>t)){p.smoke=t+incenseDuration;remove(s,p,item,'spent');emit(game,'smoke',p)}
 }
 
