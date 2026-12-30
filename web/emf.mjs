@@ -55,6 +55,9 @@ const vertexShader=`
  attribute float channel;
  uniform float press;
  uniform float level;
+ #ifdef VIDEO
+ uniform float fold;
+ #endif
  varying vec2 coord;
  varying vec3 localPos,viewPos,viewNormal;
  varying vec4 viewTangent;
@@ -82,6 +85,19 @@ const vertexShader=`
   viewPos=v.xyz;
   viewNormal=normalMatrix*normal;
   viewTangent=vec4(normalMatrix*tangent.xyz,tangent.w);
+  #ifdef VIDEO
+  if(channel>1.5&&channel<3.5){
+   vec2 pivot=vec2(-.0317,-.029);
+   float cs=cos(fold),sn=sin(fold);
+   mat2 hinge=mat2(cs,-sn,sn,cs);
+   vec3 shifted=position,n=normal,t=tangent.xyz;
+   shifted.xz=pivot+hinge*(position.xz-pivot);
+   n.xz=hinge*n.xz;t.xz=hinge*t.xz;
+   viewNormal=normalMatrix*n;viewTangent.xyz=normalMatrix*t;
+   v=modelViewMatrix*vec4(shifted,1.);
+   viewPos=v.xyz;
+  }
+  #endif
   gl_Position=projectionMatrix*v;
  }
 `;
@@ -91,6 +107,10 @@ const vertexShader=`
 const fragmentShader=`
  uniform sampler2D finishMap,ormMap,grainMap;
  uniform float level,illumination,night,swing;
+ #ifdef VIDEO
+ uniform sampler2D capture;
+ uniform float signal;
+ #endif
  #ifdef TR204
  uniform float needle,reply;
  #endif
@@ -149,6 +169,30 @@ const fragmentShader=`
   }else if(part>1.5){
    vec2 v=(localPos.xy-vec2(.0577,-.03332))*600.;
    c+=honey*(.24*level+1.84*reply)*exp(-dot(v,v)*.38);
+  }
+  #elif defined(VIDEO)
+  // Multi-coated objective, milled metal, fold-out LCD and tally light.
+  c+=A*(metal*.1+.21*nv*ao)*illumination;
+  if(part>.5&&part<1.5){
+   vec2 uv=(localPos.xy-vec2(0.,.0055))/.0122;
+   float s=length(uv);
+   vec2 flare=uv+vec2(.34,-.39)+V.xy*.41;
+   c=(A*.8+vec3(.074,.042,.093)*exp(-dot(flare,flare)*8.)
+      +vec3(.38,.47,.56)*exp(-dot(flare,flare)*115.)
+      +vec3(.03,.06,.073)*exp(-pow(abs(s-.69)*34.,2.)))*(.23+.88*illumination);
+   c+=refl*.048*illumination;
+  }else if(part>2.5&&part<3.5){
+   vec2 uv=(localPos.xy+vec2(.073,.002))/vec2(.0662,.0374)+.5;
+   vec3 src=texture2D(capture,uv).rgb;
+   float luma=dot(src,vec3(.23,.66,.11));
+   vec3 film=vec3(.37,1.,.34)*(.013+luma*luma*1.29);
+   film*=.96+.04*cos(uv.y*310.);
+   film*=1.-.6*dot(uv-.5,uv-.5);
+   film=mix(film,vec3(1.,.012,.003),A.r);
+   film=mix(film,vec3(.61,.95,.46),A.g);
+   c=mix(vec3(.006,.009,.009)*illumination,film,signal)+refl*.009;
+  }else if(part>3.5){
+   c+=vec3(.95,.017,.004)*level;
   }
   #elif defined(VESPER)
   // Keep the detail of the casting under the flashlight at arm's length.
@@ -228,13 +272,19 @@ export function meterMesh(asset,detail=0){
  }});
  if(asset.ir){m.defines={IR:1};screen(m)}
  if(asset.cross)m.defines={VESPER:1};
+ if(asset.video){
+  m.defines={VIDEO:1};
+  m.uniforms.fold={value:Math.PI/2};
+  m.uniforms.capture={value:null};
+  m.uniforms.signal={value:0};
+ }
  if(asset.radio){
   m.defines={TR204:1};
   m.uniforms.needle={value:24};
   m.uniforms.reply={value:0};
  }
  const meter=new T.Mesh(asset.geometry[detail],m);
- meter.name=asset.radio?'TR-204':asset.cross?'Vesper':asset.ir?'IR-550':'EMF-05';
+ meter.name=asset.video?'V-124':asset.radio?'TR-204':asset.cross?'Vesper':asset.ir?'IR-550':'EMF-05';
  return meter;
 }
 const pose=-Math.PI*.5+.068;
@@ -292,7 +342,7 @@ function softContact(ir,cross,radio){
  mesh.rotation.x=-Math.PI*.5;mesh.name='emf-contact';
  return mesh;
 }
-async function loadAsset(name){
+export async function loadAsset(name){
  const address=new URL('./assets/'+name+'.glb',import.meta.url);
  const res=await fetch(address);
  if(!res.ok)throw Error(address.pathname+' '+res.status);

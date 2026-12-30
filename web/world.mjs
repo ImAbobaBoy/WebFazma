@@ -1,6 +1,7 @@
 import * as T from './vendor/three.js';
 import {detailStation,makeGear} from './models.mjs';
 import {MeterKit} from './emf.mjs';
+import {Camcorder} from './camcorder.mjs';
 import {hand,protectedAt,placement,protection,norm,grace,zones,arches,floors,wallColors,interference,reading,rooms,doors,switches,wall,props,dist,room,inside,clamp,leaf,along,lockers,windows,powered,lockerOf,gear,sees} from './logic.mjs';
 const PI=Math.PI;
 const vec=(...p)=>new T.Vector3(...p);
@@ -538,7 +539,7 @@ class Workbench{
   this.station=station;this.root=new T.Group();scene.add(this.root);
   this.models=[];this.copies=[];
   for(let k=0;k<gear.length;k++){
-   if(k===0||k===2||k===4||k===7)continue;
+   if(k===0||k===2||k===3||k===4||k===7)continue;
    const source=floorItem({gear:k,setup:false}),b=new Builder();
    source.updateMatrixWorld();
    source.traverse(m=>{
@@ -598,7 +599,7 @@ class Workbench{
    c.strokeRect(x-scale*.255,y-scale*.376,scale*.51,scale*.75);
   }
   for(const o of items){
-   if(o.gear!==0&&o.gear!==2&&o.gear!==4&&o.gear!==7&&!o.on&&o.charges===2){
+   if(o.gear!==0&&o.gear!==2&&o.gear!==3&&o.gear!==4&&o.gear!==7&&!o.on&&o.charges===2){
     let ob=this.copies[o.id];
     if(!ob){ob=this.copies[o.id]=this.models[o.gear].clone();this.root.add(ob)}
     ob.visible=true;ob.position.set(o.x,o.y,o.z);ob.rotation.y=o.yaw;
@@ -695,6 +696,7 @@ export class World{
   this.bench=new Workbench(sc,station);
   this.meters=new MeterKit();this.ir=new MeterKit('ir-550');this.cross=new MeterKit('vesper');
   this.receiver=new MeterKit('tr-204');
+  this.video=new Camcorder();
   this.footprint=new Footprint(sc);
   function fitting(x,y,z,w,h,d,color){
    const b=new Builder();b.add(cube,0,0,0,w,h,d,color);
@@ -758,8 +760,8 @@ export class World{
   this.resize();window.addEventListener('resize',()=>this.resize());
  }
  resize(){this.r.setPixelRatio(Math.min(devicePixelRatio,1.5,Math.sqrt(2150000/(innerWidth*innerHeight))));this.r.setSize(innerWidth,innerHeight,false);this.cam.aspect=innerWidth/innerHeight;this.cam.updateProjectionMatrix()}
- visibility(){
-  const mask=visibleSectors(this.cam);
+ visibility(camera=this.cam){
+  const mask=visibleSectors(camera);
   for(let i=0;i<this.batches.length;i++){
    const {base,pre}=this.batches[i];
    base.visible=pre.visible=!!(mask&(1<<i));
@@ -773,7 +775,7 @@ export class World{
    pair[0].visible=pair[1].visible=!!(mask&(1<<sector(lockers[i])));
   }
   for(const cup of this.cupModels)cup.visible=!!(mask&(1<<sector(cup.position)));
-  for(const m of this.objects.values())if(m.visible&&!(mask&(1<<sector(m.position))))m.visible=false;
+  if(camera===this.cam)for(const m of this.objects.values())if(m.visible&&!(mask&(1<<sector(m.position))))m.visible=false;
  }
  menu(t){
   this.cam.position.set(6.65+Math.sin(t*.1)*.33,1.62,15.86);
@@ -892,13 +894,13 @@ export class World{
   this.footprint.draw(s,p,t);
   for(const m of this.objects.values())m.visible=false;
   for(const o of s.items){
-   const kit=o.gear===2?this.ir:o.gear===0?this.meters:o.gear===7?this.cross:o.gear===4?this.receiver:null;
+   const kit=o.gear===2?this.ir:o.gear===0?this.meters:o.gear===7?this.cross:o.gear===4?this.receiver:o.gear===3&&!this.video.failed?this.video:null;
    if((o.state!=='floor'&&!(o.state==='table'&&(kit||o.on||o.charges!==2)))||feed?.id===o.id)continue;
    if(kit&&!kit.asset)continue;
    const key=o.id+':'+o.setup;
    let m=this.objects.get(key);
    if(!m){
-    m=kit?kit.prop():floorItem(o);
+    m=kit?kit.prop(o.setup):floorItem(o);
     this.objects.set(key,m);scene.add(m);
    }
    m.visible=true;m.position.set(o.x,o.y||0,o.z);m.rotation.set(0,o.yaw,0);
@@ -929,6 +931,7 @@ export class World{
    this.ir.carried(f,!q.dead&&q.tool===2&&!(q.smoke>s.t)?(reading(s,q).temp??-999):null,q.crouch);
    this.cross.carried(f,!q.dead&&q.tool===7&&!(q.smoke>s.t)?hand(s,q)?.charges??null:null,q.crouch);
    this.receiver.carried(f,!q.dead&&q.tool===4&&!(q.smoke>s.t)?hand(s,q):null,q.crouch,s.t,q.tool===4&&interference(s,q));
+   this.video.carried(f,!q.dead&&q.tool===3&&!(q.smoke>s.t)?hand(s,q):null,q.crouch,q.tool===3&&interference(s,q));
    this.meters.carried(f,!q.dead&&q.tool===0&&!(q.smoke>s.t)?reading(s,q).emf:-1,q.crouch);
    if(!q.dead&&q.lamp&&!interference(s,q)&&count<3){
     u.teamRoom.value.setComponent(count,room(q));
@@ -971,12 +974,24 @@ export class World{
    root.updateWorldMatrix(false,true);
    root.traverseVisible(tint);
   }
+  if(this.video.asset&&!feed){
+   this.video.hasOrb=!!s.orb;
+   for(const o of s.items)if(o.gear===3&&o.on){
+    if(o.state==='floor'||o.state==='table')this.video.monitor(this,this.objects.get(o.id+':'+o.setup),o.id,t);
+   }
+   for(const [key,f] of this.people)if(f.visible&&f.userData.video?.visible){
+    const item=hand(s,s.players[key]);
+    if(item?.on)this.video.monitor(this,f.userData.video,item.id,t);
+   }
+  }
   this.r.render(scene,cam);
   const held=!feed&&!me.focus&&!me.dead&&me.tool===0&&!(me.smoke>s.t);
   const light=inside(me)?(u.activeLight.value[room(me)] ? .62 : .074):.51;
   const irHeld=!feed&&!me.focus&&!me.dead&&me.tool===2&&!(me.smoke>s.t);
   const crossHeld=!feed&&!me.focus&&!me.dead&&me.tool===7&&!(me.smoke>s.t);
   const radioHeld=!feed&&!me.focus&&!me.dead&&me.tool===4&&!(me.smoke>s.t);
+  const videoHeld=!feed&&!me.focus&&!me.dead&&me.tool===3&&!(me.smoke>s.t);
+  this.video.draw(this.r,cam.aspect,me,t,dt,videoHeld?hand(s,me):null,flicker,light+u.torch.value*.56);
   this.receiver.draw(this.r,cam.aspect,me,t,dt,radioHeld?hand(s,me):null,radioHeld&&powered(s,me)&&!flicker,light+u.torch.value*.56,s.t);
   this.cross.draw(this.r,cam.aspect,me,t,dt,crossHeld?hand(s,me)?.charges??null:null,false,light+u.torch.value*.56);
   this.ir.draw(this.r,cam.aspect,me,t,dt,irHeld?(reading(s,me).temp??-999):null,irHeld&&powered(s,me),light+u.torch.value*.56);
