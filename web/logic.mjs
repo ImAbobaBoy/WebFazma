@@ -375,9 +375,9 @@ export function act(game,id,m){
  p.cool=t+.35;
  if(p.tool<3){item.on=!item.on;emit(game,'click',p)}
  if(p.tool===4&&!(p.radio>t)){
-  item.on=true;p.radio=t+2.8;emit(game,'static',p);noise(game,p,7,'запрос приёмника');
+  item.on=true;item.scanUntil=p.radio=t+2.8;emit(game,'static',p);noise(game,p,7,'запрос приёмника');
   if(has(game,4)&&!interference(s,p)&&room(g)===here&&!s.hunt&&!(s.power&&s.lights[here])&&dist(g,p)<3.15&&sees(g,p,false,s)){
-    emit(game,'answer',p);p.answer=t+2.3;
+    emit(game,'answer',p);item.replyUntil=p.answer=t+2.3;
   }
  }
  if(p.tool===10&&p.san<100){p.san=Math.min(100,p.san+30);remove(s,p,item,'spent');emit(game,'click',p)}

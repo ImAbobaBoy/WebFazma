@@ -63,6 +63,9 @@ const vertexShader=`
   part=channel;
   coord=uv;
   localPos=position;
+  #ifdef TR204
+  if(channel>1.5)localPos.z-=press*.0012;
+  #endif
   #ifdef VESPER
   coord.x+=(2.-level)/3.;
   // The scorched frame cracks and curls. Keep the casting rigid.
@@ -88,6 +91,9 @@ const vertexShader=`
 const fragmentShader=`
  uniform sampler2D finishMap,ormMap,grainMap;
  uniform float level,illumination,night,swing;
+ #ifdef TR204
+ uniform float needle,reply;
+ #endif
  #ifdef IR
  uniform sampler2D lcd;
  #endif
@@ -124,7 +130,27 @@ const fragmentShader=`
   vec3 refl=sky+soft*vec3(2.4,2.25,2.1)+edge*vec3(1.47,1.79,2.14)+upper*vec3(2.9,2.62,2.26)+small*vec3(1.45);
   vec3 ambient=vec3(.274,.285,.32)+.86*sat(dot(key,N))*vec3(1.,.945,.862)+.23*max(N.x,0.)*vec3(.72,.86,1.);
   vec3 c=(A*ambient*(1.-metal*.92)+F*refl)*illumination*ao;
-  #ifdef VESPER
+  #ifdef TR204
+  vec3 honey=vec3(1.,.419,.085);
+  if(part>.5&&part<1.5){
+   vec2 mm=localPos.xy*vec2(1000.,978.261);
+   vec2 d=(mm-vec2(34.9,21.1))/vec2(41.4,13.4);
+   float hot=1.-.52*dot(d,d);
+   float ink=smoothstep(.04,.44,A.r);
+   float aa=clamp(fwidth(mm.x),.08,1.3);
+   float offset=abs(mm.x-needle);
+   float line=(1.-smoothstep(.26,.26+aa,offset))*(1.-smoothstep(10.,11.,abs(mm.y-20.8)));
+   vec3 lamp=vec3(.22,.073,.014)*max(.035,hot)+honey*(ink*1.42+.32*exp(-abs(mm.y-20.5)*.8));
+   c=mix(c,c*.38+lamp*(1.+.38*reply),level);
+   c=mix(c,vec3(.53,.014,.006)*(.5*illumination+level),line);
+   c+=refl*.014+.045*illumination*smoothstep(.55,1.,d.y);
+  }else if(part>2.5){
+   c=honey*(.10*illumination+.93*level+2.7*reply);
+  }else if(part>1.5){
+   vec2 v=(localPos.xy-vec2(.0577,-.03332))*600.;
+   c+=honey*(.24*level+1.84*reply)*exp(-dot(v,v)*.38);
+  }
+  #elif defined(VESPER)
   // Keep the detail of the casting under the flashlight at arm's length.
   c+=A*metal*illumination*ao*(.065+.135*sat(dot(key,N)));
   c*=1.-.24*metal;
@@ -202,8 +228,13 @@ export function meterMesh(asset,detail=0){
  }});
  if(asset.ir){m.defines={IR:1};screen(m)}
  if(asset.cross)m.defines={VESPER:1};
+ if(asset.radio){
+  m.defines={TR204:1};
+  m.uniforms.needle={value:24};
+  m.uniforms.reply={value:0};
+ }
  const meter=new T.Mesh(asset.geometry[detail],m);
- meter.name=asset.cross?'Vesper':asset.ir?'IR-550':'EMF-05';
+ meter.name=asset.radio?'TR-204':asset.cross?'Vesper':asset.ir?'IR-550':'EMF-05';
  return meter;
 }
 const pose=-Math.PI*.5+.068;
@@ -222,9 +253,9 @@ function standHeight(geometry){
 }
 // A soft footprint follows the shoulder and the taper. It stays on the
 // receiving surface and is disabled in flight.
-function softContact(ir,cross){
- const mesh=new T.Mesh(cross?new T.PlaneGeometry(.52,.74):ir?new T.PlaneGeometry(.54,.42):new T.PlaneGeometry(.325,.555),new T.ShaderMaterial({
-  defines:cross?{VESPER:1}:ir?{IR:1}:{},
+function softContact(ir,cross,radio){
+ const mesh=new T.Mesh(radio?new T.PlaneGeometry(.57,.30):cross?new T.PlaneGeometry(.52,.74):ir?new T.PlaneGeometry(.54,.42):new T.PlaneGeometry(.325,.555),new T.ShaderMaterial({
+  defines:radio?{TR204:1}:cross?{VESPER:1}:ir?{IR:1}:{},
   depthWrite:false,transparent:true,
   vertexShader:`
    varying vec2 at;
@@ -238,7 +269,9 @@ function softContact(ir,cross){
     return length(max(d,0.))+min(max(d.x,d.y),0.)-.026;
    }
    void main(){
-    #ifdef VESPER
+    #ifdef TR204
+    float d=rounded(at,vec2(.198,.064));
+    #elif defined(VESPER)
     vec2 p=at-vec2(0.,.132);
     float d=min(rounded(p,vec2(.182,.033)),rounded(at,vec2(.033,.295)));
     d=min(d,min(length(vec2(abs(p.x)-.146,p.y)),length(vec2(at.x,abs(at.y)-.258)))-.044);
@@ -265,19 +298,31 @@ async function loadAsset(name){
  if(!res.ok)throw Error(address.pathname+' '+res.status);
  return decodeMeter(await res.arrayBuffer());
 }
+function tune(m,item,t,fail){
+ const u=m.material.uniforms;
+ const on=item.on&&!fail;
+ u.level.value=+on;
+ // FM band spans 52 mm. The three pulses follow the audio response.
+ u.needle.value=on&&item.scanUntil>t?8+52*((2.8+t-item.scanUntil)%1):24;
+ const age=2.3+t-item.replyUntil;
+ u.reply.value=on&&item.replyUntil>t
+  ? .32+(age>.42&&age<1.2?.68*Math.sin((age-.42)*Math.PI/.26)**2:0)
+  : 0;
+}
 export class MeterKit{
  constructor(name='emf-05'){
   const ir=this.ir=name==='ir-550',cross=this.cross=name==='vesper';
+  const radio=this.radio=name==='tr-204';
   this.scene=new T.Scene();
   this.camera=new T.PerspectiveCamera(33,1,.04,1.4);
   this.ready=loadAsset(name).catch(()=>loadAsset(name)).then(asset=>{
-   asset.ir=ir;asset.cross=cross;this.asset=asset;this.hand=meterMesh(asset);
-   this.hand.add(makeGrip(this.hand.material.uniforms.illumination,asset.maps[2],ir,cross));
+   asset.ir=ir;asset.cross=cross;asset.radio=radio;this.asset=asset;this.hand=meterMesh(asset);
+   this.hand.add(makeGrip(this.hand.material.uniforms.illumination,asset.maps[2],ir,cross,radio));
    this.scene.add(this.hand);
-   this.height=cross?.0205:ir?.0474:standHeight(asset.geometry[0]);
-   this.contact=softContact(ir,cross);
+   this.height=radio?.1152:cross?.0205:ir?.0474:standHeight(asset.geometry[0]);
+   this.contact=softContact(ir,cross,radio);
    return true;
-  }).catch(err=>{console.warn(name,err);return false});
+  }).catch(err=>{this.failed=true;console.warn(name,err);return false});
  }
  prop(){
   const m=meterMesh(this.asset,1);
@@ -286,7 +331,7 @@ export class MeterKit{
   group.add(m);
   return group;
  }
- rest(group,item,fail,distance,zoom){
+ rest(group,item,fail,distance,zoom,time){
   const m=group.children[0];
   if(!group.children[1])group.add(this.contact.clone());
   const shadow=group.children[1];
@@ -295,6 +340,10 @@ export class MeterKit{
   shadow.position.y=ground+.0006;
   const close=distance<(zoom?2.36:1.28);
   m.geometry=this.asset.geometry[close?0:1];
+  if(this.radio){
+   m.scale.setScalar(2.4);m.position.y=this.height+ground;
+   tune(m,item,time,fail);return;
+  }
   if(this.cross){
    m.scale.setScalar(3.43);
    m.rotation.x=-Math.PI*.5;
@@ -315,27 +364,29 @@ export class MeterKit{
   m.scale.setScalar(worldScale);
   m.material.uniforms.level.value=item.on&&!fail?item.level||1:0;
  }
- carried(body,emf,crouch){
-  const key=this.cross?'cross':this.ir?'ir':'emitter';
+ carried(body,emf,crouch,time,fail){
+  const key=this.radio?'receiver':this.cross?'cross':this.ir?'ir':'emitter';
   let group=body.userData[key];
   if(group)group.visible=false;
-  if((this.ir||this.cross?emf===null:emf<0)||!this.asset)return;
+  if((this.ir||this.cross||this.radio?emf==null:emf<0)||!this.asset)return;
   if(!group){
    group=body.userData[key]=this.prop();
    body.add(group);
    group.position.set(-.31,1.345,.677);
    group.rotation.set(-.54,Math.PI,.05,'YXZ');
    if(this.cross){group.rotation.x=-.19;group.position.y+=.078}
+   if(this.radio){group.rotation.x=.14;group.position.x+=.085}
    group.scale.setScalar(1.63);
   }
   group.scale.y=1.63/(crouch ? .7 : 1);
-  if(this.ir)group.children[0].material.userData.display(emf);
+  if(this.radio)tune(group.children[0],emf,time,fail);
+  else if(this.ir)group.children[0].material.userData.display(emf);
   else group.children[0].material.uniforms.level.value=emf;
   group.visible=true;
   body.userData.arms[0].rotation.x=-1.35;
  }
- draw(renderer,aspect,p,now,dt,level,power,brightness){
-  if((this.ir||this.cross?level===null:level<0)||!this.hand){this.active=false;return}
+ draw(renderer,aspect,p,now,dt,level,power,brightness,time){
+  if((this.ir||this.cross||this.radio?level==null:level<0)||!this.hand){this.active=false;return}
   const camera=this.camera,m=this.hand,u=m.material.uniforms;
   if(!this.active){
    this.yaw=p.yaw;this.pitch=p.pitch;this.sway=0;this.bob=0;this.lean=0;
@@ -348,11 +399,11 @@ export class MeterKit{
   this.lean=T.MathUtils.clamp(this.lean*decay+pitch*.19,-.091,.091);
   this.bob+=((p.walk?1:0)-this.bob)*(1-decay);
   this.yaw=p.yaw;this.pitch=p.pitch;
-  const amp=T.MathUtils.clamp(aspect/.99,.62,1);
+  const amp=this.radio?Math.min(aspect/1.53,1):T.MathUtils.clamp(aspect/.99,.62,1);
   if(aspect!==this.aspect){
    this.aspect=aspect;
-   const shift=Math.min(.299,.19+aspect*.056);
-   camera.setViewOffset(aspect,1,-shift*aspect,-.5+.135*amp,aspect,1);
+   const shift=this.radio?.214:Math.min(.299,.19+aspect*.056);
+   camera.setViewOffset(aspect,1,-shift*aspect,-.5+(this.radio?.243:.135)*amp,aspect,1);
   }
   const beat=Math.sin(now*1.73),walk=this.bob*Math.sin(now*11);
   m.rotation.set(-.255+this.lean+walk*.013,.306+this.sway+.017*beat,.122+this.sway*.27+.009*beat+this.bob*.021*Math.sin(now*5.5),'ZXY');
@@ -374,7 +425,11 @@ export class MeterKit{
   u.swing.value=.14*Math.sin(p.yaw)+this.sway;
   u.press.value=Math.sin(Math.PI*Math.min((now-this.pressTime)/.18,1));
   u.illumination.value=brightness;
-  u.level.value=level;
+  if(this.radio){
+   m.rotation.set(.185+this.lean+walk*.01,.36+this.sway*.73,.061+this.sway*.21+.008*beat,'ZXY');
+   m.position.z=-.514/amp;
+   tune(m,level,time,!power);
+  }else u.level.value=level;
   // Same context and depth buffer as the station. No separate render target
   // or post-process pass, and no colour clear over the environment.
   const prev=renderer.autoClear;
