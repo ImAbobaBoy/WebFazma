@@ -1,20 +1,20 @@
 import {reading,powered,interference} from './logic.mjs';
 const displays=new WeakMap();
 export function device(canvas,s,p,time){
- const smoking=p.smoke>s.t,tool=p.dead?-1:smoking?8:p.tool;
+ const tool=p.dead?-1:p.tool;
  if(tool===0||tool===2||tool===7)return; // Drawn in WebGL.
  const {temp}=reading(s,p),active=powered(s,p);
  const failed=active&&interference(s,p),on=active&&!failed;
  // Sway moves the composited layer. Only the digits, lights, charges,
- // radio scan and smoke can change the pixels of a held object.
+ // and radio scan can change the pixels of a held object.
  if(tool>=0){
   const x=Math.sin(time*1.7)*3,y=p.walk?Math.sin(time*11)*7:x;
   canvas.style.transform='translate3d('+x*100/460+'%,'+y*100/390+'%,0)';
  }
  const value=tool===2&&on?temp.toFixed(1):tool===4&&p.answer>s.t;
  const old=displays.get(canvas);
- if(!smoking&&!(tool===4&&p.radio>s.t)&&old&&old.tool===tool&&old.on===on&&old.failed===failed&&old.value===value)return;
- if(smoking||tool===4&&p.radio>s.t)displays.delete(canvas);
+ if(!(tool===4&&p.radio>s.t)&&old&&old.tool===tool&&old.on===on&&old.failed===failed&&old.value===value)return;
+ if(tool===4&&p.radio>s.t)displays.delete(canvas);
  else displays.set(canvas,{tool,on,failed,value});
  const c=canvas.getContext('2d');
  c.setTransform(2,0,0,2,0,0);c.clearRect(0,0,460,390);
@@ -31,11 +31,7 @@ export function device(canvas,s,p,time){
  const shell=grad(-87,174,['#080c0c','#283134','#171e20','#32373a','#0c1013']);
  const rubber=grad(-110,270,['#070909','#25272a','#141617','#090d10']);
  const rim='#4b4b40',orange='#bc6a32';
- if(tool===8){
-  for(let j=-3;j<4;j++){rect(j*8,-8+Math.abs(j)*8,7,239,2,'#6c4931','#342417');rect(j*8,36,7,140,1,'#96765d')}
-  for(let j=0;j<12;j++)rect(-28,56+j*4,62,4,1,'#664b30','#302212');
-  if(p.smoke>s.t)for(let j=0;j<25;j++){let f=(time*.7+j/25)%1;c.fillStyle='rgba(204,206,187,'+(.13*(1-f))+')';c.beginPath();c.arc(Math.sin(f*11+time)*f*74,-f*218,12+f*30,0,7);c.fill();rect(-21,0,47,5,2,'#ee6931')}
- }else if(tool===10){
+ if(tool===10){
   rect(-37,-28,75,48,8,shell);rect(-62,5,123,282,21,'#58351c','#a3947f');
   rect(-61,50,121,119,5,'#afa98d');rect(-60,69,119,7,0,'#79362a');label('ТОНИК',0,114,26,'#302923');
  }else if(tool===3){

@@ -35,6 +35,13 @@ export function lockerOf(s,p){
  return i>=0&&s.cabinets[i].at<.08?i:-1;
 }
 export const deployables=[3,5,6,7,9];
+const incenseDuration=5;
+// The item is spent at ignition. Follow the owner's timer even after a slot change.
+export function incenseState(player,time){
+ if(player.dead)return -1;
+ if(player.smoke>time)return Math.max(.001,1-(player.smoke-time)/incenseDuration);
+ return player.tool===8?0:-1;
+}
 export function along(line,v=.5){return{x:line.x+v*line.dx,z:line.z+v*line.dz}}
 export function lockerPanel(i,at,side){
  const l=lockers[i],a=at*1.47;
@@ -395,7 +402,7 @@ export function act(game,id,m){
   }
  }
  if(p.tool===10&&p.san<100){p.san=Math.min(100,p.san+30);remove(s,p,item,'spent');emit(game,'click',p)}
- if(p.tool===8&&!(p.smoke>t)){p.smoke=t+5;remove(s,p,item,'spent');emit(game,'smoke',p)}
+ if(p.tool===8&&!(p.smoke>t)){p.smoke=t+incenseDuration;remove(s,p,item,'spent');emit(game,'smoke',p)}
 }
 
 export function input(game,id,m,local=false){

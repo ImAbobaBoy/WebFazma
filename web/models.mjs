@@ -58,12 +58,6 @@ export function makeGear(o,{mesh,block,rect,basic,canvasMat,plaque}){
   box(0,y,.163,.163,.12,.02,ink);
   const rec=light(.09,y+.064,.166,.024,.021,.015,0xff3514);
   root.userData.update=(s,item,fail)=>rec.visible=item.on&&!fail;
- }else if(k===8){
-  for(let i=-4;i<5;i++){
-   const twig=box(i*.013,.056+.01*(i%3),i*.008,.028,.034,.34+Math.abs(i)*.019,i%2?0x897040:0x5c6239);
-   twig.rotation.y=i*.049;
-  }
-  for(const q of [-1,1])for(let n=0;n<4;n++)cylinder(0,.06,q*.059+n*.009,.066,.007,0xb9976c,true);
  }else if(k===9&&o.setup){
   // One instanced draw on either side of the gap and one for the gap itself.
   const grain=new T.IcosahedronGeometry(1),mat=new T.Matrix4(),parts=[[],[],[]];

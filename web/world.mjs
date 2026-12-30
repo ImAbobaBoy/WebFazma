@@ -3,7 +3,7 @@ import {detailStation,makeGear} from './models.mjs';
 import {MeterKit} from './emf.mjs';
 import {Camcorder} from './camcorder.mjs';
 import {Projector} from './projector.mjs';
-import {hand,protectedAt,placement,protection,norm,grace,zones,arches,floors,wallColors,interference,reading,rooms,doors,switches,wall,props,dist,room,inside,clamp,leaf,along,lockers,windows,powered,lockerOf,gear,sees} from './logic.mjs';
+import {incenseState,hand,protectedAt,placement,protection,norm,grace,zones,arches,floors,wallColors,interference,reading,rooms,doors,switches,wall,props,dist,room,inside,clamp,leaf,along,lockers,windows,powered,lockerOf,gear,sees} from './logic.mjs';
 const PI=Math.PI;
 const vec=(...p)=>new T.Vector3(...p);
 const where=vec(),delta=vec(),shade=new T.Color(),direction=new T.Euler();
@@ -540,7 +540,7 @@ class Workbench{
   this.station=station;this.root=new T.Group();scene.add(this.root);
   this.models=[];this.copies=[];
   for(let k=0;k<gear.length;k++){
-   if(k===0||k>=2&&k<=7||k===9)continue;
+   if(k===0||k>=2&&k<=9)continue;
    const source=floorItem({gear:k,setup:false}),b=new Builder();
    source.updateMatrixWorld();
    source.traverse(m=>{
@@ -701,7 +701,8 @@ export class World{
   this.book=new MeterKit('folio');
   this.projector=new Projector();
   this.salt=new MeterKit('salt');
-  this.equipment=[this.meters,null,this.ir,this.video,this.receiver,this.book,this.projector,this.cross,null,this.salt];
+  this.incense=new MeterKit('incense');
+  this.equipment=[this.meters,null,this.ir,this.video,this.receiver,this.book,this.projector,this.cross,this.incense,this.salt];
   this.footprint=new Footprint(sc);
   function fitting(x,y,z,w,h,d,color){
    const b=new Builder();b.add(cube,0,0,0,w,h,d,color);
@@ -945,6 +946,7 @@ export class World{
    this.book.carried(f,!q.dead&&q.tool===5&&!(q.smoke>s.t)?0:-1,q.crouch);
    this.projector.carried(f,!q.dead&&q.tool===6&&!(q.smoke>s.t)?0:-1,q.crouch);
    this.salt.carried(f,!q.dead&&q.tool===9&&!(q.smoke>s.t)?hand(s,q):null,q.crouch,s.t);
+   this.incense.carried(f,incenseState(q,s.t),q.crouch);
    this.video.carried(f,!q.dead&&q.tool===3&&!(q.smoke>s.t)?hand(s,q):null,q.crouch,q.tool===3&&interference(s,q));
    this.meters.carried(f,!q.dead&&q.tool===0&&!(q.smoke>s.t)?reading(s,q).emf:-1,q.crouch);
    if(!q.dead&&q.lamp&&!interference(s,q)&&count<3){
@@ -1002,6 +1004,7 @@ export class World{
   const held=!feed&&!me.focus&&!me.dead&&me.tool===0&&!(me.smoke>s.t);
   const light=inside(me)?(u.activeLight.value[room(me)] ? .62 : .074):.51;
   const saltHeld=!feed&&!me.focus&&!me.dead&&me.tool===9&&!(me.smoke>s.t);
+  this.incense.draw(this.r,cam.aspect,me,t,dt,feed||me.focus?-1:incenseState(me,s.t),false,light+u.torch.value*.56);
   this.salt.draw(this.r,cam.aspect,me,t,dt,saltHeld?hand(s,me):null,false,light+u.torch.value*.56,s.t);
   const irHeld=!feed&&!me.focus&&!me.dead&&me.tool===2&&!(me.smoke>s.t);
   const crossHeld=!feed&&!me.focus&&!me.dead&&me.tool===7&&!(me.smoke>s.t);

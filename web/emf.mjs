@@ -1,4 +1,5 @@
 import * as T from './vendor/three.js';
+import {smoulder} from './incense.mjs';
 
 // Authored near and distant glTF scenes. Each scene shares vertex streams
 // across materials so an instrument can draw in one call.
@@ -66,6 +67,13 @@ const vertexShader=`
   part=channel;
   coord=uv;
   localPos=position;
+  #ifdef INCENSE
+  if(level>0.&&position.y>.029){
+   float loss=clamp((position.y-.029)/.036,0.,1.);
+   localPos.y-=loss*level*(.016+.0011*sin(position.x*1256.+position.z*471.));
+   localPos.xz*=1.-.078*level*loss;
+  }
+  #endif
   #ifdef SALT
   if(channel>.5&&channel<1.5){
    // As the bottle inverts, the bed slides to the neck and funnels out.
@@ -164,7 +172,34 @@ const fragmentShader=`
   vec3 ambient=vec3(.274,.285,.32)+.86*sat(dot(key,N))*vec3(1.,.945,.862)+.23*max(N.x,0.)*vec3(.72,.86,1.);
   vec3 c=(A*ambient*(1.-metal*.92)+F*refl)*illumination*ao;
   float alpha=1.;
-  #ifdef SALT
+  #ifdef INCENSE
+  if(part>.5){
+   vec3 mm=localPos*1000.;
+   float r=length(mm.xz);
+   float cavity=smoothstep(8.7,13.4,r);
+   c*=mix(.32,1.,max(cavity,step(1.5,part)));
+   if(level>0.&&mm.y>21.){
+    float clock=level*5.;
+    float tip=71.-16.*level;
+    float fleck=D.r*.67+D.g*.44+orm.g-.79;
+    vec2 irregular=texture2D(grainMap,vec2(.26,.26)+mm.xy*vec2(.017,.008)+mm.z*.004).rg;
+    float grain=clamp(dot(irregular-.5,vec2(4.,3.))+fleck,-1.,1.);
+    float jagged=2.9*sin(mm.x*.74+mm.z*.36)+1.8*grain+3.1*fleck;
+    float depth=mm.y-tip+jagged;
+    float scorched=smoothstep(-6.,1.,depth+24.*level+4.);
+    float ignition=smoothstep(0.,.16,clock);
+    float ash=smoothstep(-5.,3.,depth+grain*1.4)*(.52+.3*grain+.5*fleck);
+    vec3 coal=mix(vec3(.014,.011,.01),vec3(.36,.34,.31),clamp(ash,0.,1.));
+    c=mix(c,coal*ambient*illumination*(.86+.44*grain),scorched*ignition);
+    float heat=exp(-abs(depth+2.6)*.38)+.27*smoothstep(-3.,2.,depth);
+    float spark=clamp(.65+.4*sin(clock*13.+mm.x+mm.z*.43)+1.63*fleck+.52*grain,.04,1.9);
+    heat*=spark*ignition*(1.-smoothstep(.82,.99,level));
+    c+=vec3(1.8,.13,.009)*heat+vec3(.47,.33,.046)*heat*heat;
+   }
+  }else if(level>0.){
+   c+=vec3(.055,.008,.001)*smoothstep(.007,.022,localPos.y)*sin(level*3.14159);
+  }
+  #elif defined(SALT)
   if(part>1.5){
    float heel=1.-smoothstep(-.049,-.042,localPos.y);
    float rim=pow(side,3.)+.32*heel+.25*smoothstep(.019,.028,localPos.y);
@@ -325,6 +360,7 @@ export function meterMesh(asset,detail=0){
  }});
  if(asset.laser)m.defines={LASER:1};
  if(asset.salt)m.defines={SALT:1};
+ if(asset.incense)m.defines={INCENSE:1};
  if(asset.book)m.defines={FOLIO:1};
  if(asset.ir){m.defines={IR:1};screen(m)}
  if(asset.cross)m.defines={VESPER:1};
@@ -351,7 +387,7 @@ export function meterMesh(asset,detail=0){
   jar.add(shell);return jar;
  }
  const meter=new T.Mesh(asset.geometry[detail],m);
- meter.name=asset.laser?'L-96':asset.book?'Folio':asset.video?'V-124':asset.radio?'TR-204':asset.cross?'Vesper':asset.ir?'IR-550':'EMF-05';
+ meter.name=asset.incense?'Incense':asset.laser?'L-96':asset.book?'Folio':asset.video?'V-124':asset.radio?'TR-204':asset.cross?'Vesper':asset.ir?'IR-550':'EMF-05';
  return meter;
 }
 const pose=-Math.PI*.5+.068;
@@ -370,9 +406,9 @@ function standHeight(geometry){
 }
 // A soft footprint follows the shoulder and the taper. It stays on the
 // receiving surface and is disabled in flight.
-function softContact(ir,cross,radio,book,salt){
+function softContact(ir,cross,radio,book,salt,incense){
  const mesh=new T.Mesh(book?new T.PlaneGeometry(.96,.72):radio?new T.PlaneGeometry(.57,.30):cross?new T.PlaneGeometry(.52,.74):ir?new T.PlaneGeometry(.54,.42):new T.PlaneGeometry(.325,.555),new T.ShaderMaterial({
-  defines:salt?{SALT:1}:book?{FOLIO:1}:radio?{TR204:1}:cross?{VESPER:1}:ir?{IR:1}:{},
+  defines:incense?{INCENSE:1}:salt?{SALT:1}:book?{FOLIO:1}:radio?{TR204:1}:cross?{VESPER:1}:ir?{IR:1}:{},
   depthWrite:false,transparent:true,
   vertexShader:`
    varying vec2 at;
@@ -386,7 +422,9 @@ function softContact(ir,cross,radio,book,salt){
     return length(max(d,0.))+min(max(d.x,d.y),0.)-.026;
    }
    void main(){
-    #ifdef SALT
+    #ifdef INCENSE
+    float d=rounded(at,vec2(.036,.202));
+    #elif defined(SALT)
     float d=rounded(at,vec2(.079));
     #elif defined(FOLIO)
     float d=rounded(at,vec2(.385,.268));
@@ -462,17 +500,19 @@ export class MeterKit{
   const radio=this.radio=name==='tr-204',book=this.book=name==='folio';
   const laser=this.laser=name==='l-96';
   const salt=this.salt=name==='salt';
+  const incense=this.incense=name==='incense';
   this.scene=new T.Scene();
   this.camera=new T.PerspectiveCamera(33,1,.04,1.4);
   this.ready=loadAsset(name).catch(()=>loadAsset(name)).then(asset=>{
    asset.laser=laser;asset.book=book;asset.ir=ir;asset.cross=cross;asset.radio=radio;
+   asset.incense=incense;
    if(salt){asset.salt=true;asset.layers=asset.geometry.map(saltLayers)}
    this.asset=asset;this.hand=meterMesh(asset,laser?1:0);
    this.hand.add(makeGrip(this.hand.material.uniforms.illumination,asset.maps[2],name));
    this.scene.add(this.hand);
    if(laser)return true;
    this.height=book?0:radio?.1152:cross?.0205:ir?.0474:standHeight(asset.geometry[0]);
-   this.contact=softContact(ir,cross,radio,book,salt);
+   this.contact=softContact(ir,cross,radio,book,salt,incense);
    if(salt){
     this.stream=new T.InstancedMesh(new T.OctahedronGeometry(1),new T.MeshBasicMaterial(),138);
     this.stream.frustumCulled=false;this.stream.visible=false;
@@ -513,6 +553,13 @@ export class MeterKit{
    pour(m,this.asset,close?0:1,item,time);return;
   }
   m.geometry=this.asset.geometry[close?0:1];
+  if(this.incense){
+   m.rotation.set(-Math.PI*.5,-.22,0,'YXZ');
+   shadow.rotation.set(-Math.PI*.5,-.22,0,'YXZ');
+   m.scale.setScalar(2.85);
+   m.position.y=ground+.039;
+   return;
+  }
   if(this.radio){
    m.scale.setScalar(2.4);m.position.y=this.height+ground;
    tune(m,item,time,fail);return;
@@ -538,7 +585,7 @@ export class MeterKit{
   m.material.uniforms.level.value=item.on&&!fail?item.level||1:0;
  }
  carried(body,emf,crouch,time,fail){
-  const key=this.salt?'salt':this.laser?'projector':this.book?'folio':this.radio?'receiver':this.cross?'cross':this.ir?'ir':'emitter';
+  const key=this.incense?'incense':this.salt?'salt':this.laser?'projector':this.book?'folio':this.radio?'receiver':this.cross?'cross':this.ir?'ir':'emitter';
   let group=body.userData[key];
   if(group)group.visible=false;
   if((this.ir||this.cross||this.radio||this.salt?emf==null:emf<0)||!this.asset)return;
@@ -550,12 +597,14 @@ export class MeterKit{
    if(this.book){group.rotation.x=-.96;group.position.set(-.2,1.32,.68)}
    if(this.laser){group.rotation.set(.16,-.26,0);group.position.set(-.27,1.39,.65)}
    if(this.salt){group.rotation.set(.16,-.32,0);group.position.set(-.27,1.38,.68)}
+   if(this.incense){group.rotation.set(.41,-.09,.24);group.position.set(-.31,1.40,.71)}
    if(this.cross){group.rotation.x=-.19;group.position.y+=.078}
    if(this.radio){group.rotation.x=.14;group.position.x+=.085}
    group.scale.setScalar(1.63);
   }
   group.scale.y=1.63/(crouch ? .7 : 1);
-  if(this.salt)group.children[0].rotation.z=-2.45*pour(group.children[0],this.asset,1,emf,time);
+  if(this.incense)smoulder(group.children[0],emf,false);
+  else if(this.salt)group.children[0].rotation.z=-2.45*pour(group.children[0],this.asset,1,emf,time);
   else if(this.radio)tune(group.children[0],emf,time,fail);
   else if(this.ir)group.children[0].material.userData.display(emf);
   else group.children[0].material.uniforms.level.value=emf;
@@ -611,7 +660,14 @@ export class MeterKit{
   u.swing.value=.14*Math.sin(p.yaw)+this.sway;
   u.press.value=Math.sin(Math.PI*Math.min((now-this.pressTime)/.18,1));
   u.illumination.value=brightness;
-  if(this.salt){
+  if(this.incense){
+   const dip=T.MathUtils.smoothstep(level,.92,1);
+   m.rotation.set(.404+this.lean+walk*.016,-.1+this.sway+.021*beat,.39+.025*beat+.25*this.sway+.16*dip,'ZXY');
+   m.position.z=-.394/amp;
+   m.position.y+=.018-.158*dip;
+   m.position.x-=.014;
+   smoulder(m,level,true);
+  }else if(this.salt){
    const tilt=pour(m,this.asset,0,level,time);
    const age=level.spill?time-level.spill.at:-1;
    const shake=Math.sin(age*39)*tilt;

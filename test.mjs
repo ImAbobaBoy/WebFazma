@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {Link} from './web/link.mjs';
 import {MotionLog} from './web/motion.mjs';
 import {Controls,actions} from './web/controls.mjs';
-import {cabinetAt,disconnect,input,interference,grace,kinds,possible,spawns,doors,lockers,createGame,tick,act,clear,move,inside,room,reading,finish,hand,aim,sees,acoustic,lockerOf,ready} from './web/logic.mjs';
+import {incenseState,cabinetAt,disconnect,input,interference,grace,kinds,possible,spawns,doors,lockers,createGame,tick,act,clear,move,inside,room,reading,finish,hand,aim,sees,acoustic,lockerOf,ready} from './web/logic.mjs';
 let seed=622419;
 Math.random=()=>((seed=seed*16807%2147483647)/2147483647);
 const list=[{id:'a',name:'Первый'}];
@@ -449,4 +449,27 @@ console.log('Table reach, thermal inertia, physical drops, motion history and in
  assert(jar.spill.broken);
  assert.equal(s.events.filter(e=>e.k==='pour').length,1);
  console.log('One salt measure, bench, invalid placement, drop, handoff, disconnect and ghost crossing OK');
+}
+{
+ const game=createGame(list,0,6),{s}=game,p=s.players.a;
+ take(game,8);
+ assert.equal(incenseState(p,s.t),0);
+ Object.assign(p,{x:4.15,z:-10.44});
+ Object.assign(game.g,{x:p.x,z:p.z-.5});
+ action(game,'use');
+ assert.equal(s.items[8].state,'spent');
+ assert.equal(p.smoke,s.t+5);
+ assert(incenseState(p,s.t)>0);
+ tick(game,.05);
+ const until=game.blind;
+ assert.equal(until,s.t+5);
+ action(game,'slot',1);
+ advance(game,2.4);
+ assert.equal(game.blind,until);
+ assert(Math.abs(incenseState(p,s.t)-.49)<.001);
+ assert.equal(incenseState({...p,dead:true},s.t),-1);
+ advance(game,2.6);
+ assert.equal(incenseState(p,s.t),-1);
+ assert(!p.slots.includes(8));
+ console.log('Incense consumed once, continues after slot change, expires after five seconds');
 }
