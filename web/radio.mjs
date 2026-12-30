@@ -1,5 +1,5 @@
 import {clamp,dist,acoustic} from './logic.mjs';
-const reach={clink:6,hinge:6.5,glass:7,pencil:4.5,click:4.5,scratch:5,breath:5.4,sing:7};
+const reach={clink:6,hinge:6.5,glass:7,pencil:4.5,click:4.5,pour:3.5,scratch:5,breath:5.4,sing:7};
 export class Radio{
  volume(prefs){
   this.prefs=prefs;
@@ -76,6 +76,7 @@ export class Radio{
    case 'step':hit(82,0,.29,.53,450,29);hit(0,.03,.29,.56,420);break;
    case 'walk':hit(0,0,.23,.24,345);hit(62,0,.12,.21);break;
    case 'click':hit(0,0,.14,.42,2350);hit(372,.02,.065,.17);break;
+   case 'pour':for(let i=0;i<12;i++)hit(0,.27+i*.049,.14,.12-.005*i,2600+Math.random()*1800);break;
    case 'static':hit(0,0,1.55,.32,1800);hit(890,0,.09,.15);break;
    case 'answer':for(const i of [0,1,2]){hit(112+i*28,.47+i*.26,.46,.34,900,53);hit(343+i*48,.48+i*.26,.44,.13,600,114);hit(0,.46+i*.26,.4,.42,658+i*190)}break;
    case 'sing': [264,225,176].forEach((f,i)=>{hit(f,i*.42,1.2,.3,500,f-6);hit(f*2.02,i*.42,1,.08)});break;

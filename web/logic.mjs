@@ -307,6 +307,7 @@ function pickUp(game,p,item){
  emit(game,'click',item);
 }
 export function placement(s,p,item,drop=false){
+ if(!drop&&item.spill&&s.t-item.spill.at<1.2)return null;
  const radius=!drop&&item.gear===5?.4:(item.gear===3||item.gear===7?.29:.21);
  const dx=-Math.sin(p.yaw),dz=-Math.cos(p.yaw);
  const d=drop?clamp(1.7+p.pitch, .42,2.1):clamp(eye(p)/Math.max(.15,-Math.tan(p.pitch)),.38,1.52);
@@ -326,7 +327,8 @@ export function placement(s,p,item,drop=false){
    if(!clear(q.x,q.z,false,radius,s)||!sees(p,q,true,s)||s.hunt&&inside(q)!==inside(p))continue;
    if(p.z>5&&[.25,.5,.75].some(f=>overTable(b,p.x+(q.x-p.x)*f,p.z+(q.z-p.z)*f)))continue;
    if(s.items.some(o=>o.state==='floor'&&dist(q,o)<radius+(o.gear===5&&o.setup?.39:.22)))continue;
-   return {...q,state:'floor',y:0,yaw:p.yaw,setup:!drop&&deployables.includes(item.gear)};
+   if(!drop&&item.gear===9&&!item.spill&&s.items.some(o=>o.spill&&dist(q,o.spill)<.43))continue;
+   return {...q,state:'floor',y:0,yaw:p.yaw,setup:!drop&&!item.spill&&deployables.includes(item.gear)};
   }
  }
  return null;
@@ -334,6 +336,12 @@ export function placement(s,p,item,drop=false){
 function lay(game,p,item,drop=false){
  const s=game.s,q=placement(s,p,item,drop);
  if(!q)return;
+ // One measure per jar. Its trail keeps its own pose even after a handoff.
+ if(item.gear===9&&q.setup){
+  item.spill={x:q.x,z:q.z,yaw:q.yaw,at:s.t,broken:false};
+  emit(game,'pour',q);
+  return;
+ }
  Object.assign(item,q,{pitch:clamp(p.pitch,-.32,.32),at:s.t});
  if(q.setup&&[3,6].includes(item.gear))item.on=true;
  if(drop&&q.state==='floor')item.flight={x:p.x,z:p.z,y:eye(p)-.38,at:s.t};
@@ -734,10 +742,10 @@ export function tick(game,dt){
   if(t>game.attempt){game.attempt=t+3;attempt(game,alive)}
  }
  g=game.g;
- for(const o of s.items){
-  if(o.state!=='floor')continue;
-  if(!o.setup)continue;
-  if(o.gear===9&&!o.broken&&dist(o,g)<.77&&sees(o,g,false,s)){o.broken=true;emit(game,'scratch',o)}
+ for(const {spill} of s.items){
+  if(spill&&!spill.broken&&t-spill.at>=.38&&dist(spill,g)<.77&&sees(spill,g,false,s)){
+   spill.broken=true;emit(game,'scratch',spill);
+  }
  }
  if(t>=game.orbAt){
   game.orbAt=t+15+Math.random()*14;

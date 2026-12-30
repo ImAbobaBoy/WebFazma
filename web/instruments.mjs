@@ -35,9 +35,9 @@ export function device(canvas,s,p,time){
   for(let j=-3;j<4;j++){rect(j*8,-8+Math.abs(j)*8,7,239,2,'#6c4931','#342417');rect(j*8,36,7,140,1,'#96765d')}
   for(let j=0;j<12;j++)rect(-28,56+j*4,62,4,1,'#664b30','#302212');
   if(p.smoke>s.t)for(let j=0;j<25;j++){let f=(time*.7+j/25)%1;c.fillStyle='rgba(204,206,187,'+(.13*(1-f))+')';c.beginPath();c.arc(Math.sin(f*11+time)*f*74,-f*218,12+f*30,0,7);c.fill();rect(-21,0,47,5,2,'#ee6931')}
- }else if(tool===9||tool===10){
-  rect(-37,-28,75,48,8,shell);rect(-62,5,123,282,21,tool===9?'#908a72':'#58351c','#a3947f');
-  rect(-61,50,121,119,5,'#afa98d');rect(-60,69,119,7,0,'#79362a');label(tool===9?'NaCl':'ТОНИК',0,114,26,'#302923');
+ }else if(tool===10){
+  rect(-37,-28,75,48,8,shell);rect(-62,5,123,282,21,'#58351c','#a3947f');
+  rect(-61,50,121,119,5,'#afa98d');rect(-60,69,119,7,0,'#79362a');label('ТОНИК',0,114,26,'#302923');
  }else if(tool===3){
   rect(-110,55,202,237,31,shell,rim);rect(-181,89,167,100,12,'#1e2220',rim);
   rect(-169,100,141,78,6,'#0e211b','#050a09');label(failed?'/////':on?'◉  NIGHT':'OFF',-99,131,15,'#b5e69a');label(on?'12 : 1':'',-99,157,12,'#acd29b');

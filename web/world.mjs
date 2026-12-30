@@ -540,7 +540,7 @@ class Workbench{
   this.station=station;this.root=new T.Group();scene.add(this.root);
   this.models=[];this.copies=[];
   for(let k=0;k<gear.length;k++){
-   if(k===0||k>=2&&k<=7)continue;
+   if(k===0||k>=2&&k<=7||k===9)continue;
    const source=floorItem({gear:k,setup:false}),b=new Builder();
    source.updateMatrixWorld();
    source.traverse(m=>{
@@ -643,7 +643,7 @@ class Footprint{
    edge(-.218,-.125,.218,-.125);edge(-.218,-.125,0,.25);edge(.218,-.125,0,.25);
    edge(-.13,-.25,0,-.43);edge(.13,-.25,0,-.43);
   }else if(item.gear===5){box(.39,.27);edge(0,-.27,0,.27)}
-  else if(item.gear===9)box(.33,.041);
+  else if(item.gear===9)q.setup?box(.33,.041):box(.09,.09);
   else if(item.gear===6){
    for(let j=0;j<32;j++)for(const a of [j,j+1])mark(.141*Math.cos(a*PI/16),.141*Math.sin(a*PI/16));
   }else if(item.gear===7){
@@ -700,7 +700,8 @@ export class World{
   this.video=new Camcorder();
   this.book=new MeterKit('folio');
   this.projector=new Projector();
-  this.equipment=[this.meters,null,this.ir,this.video,this.receiver,this.book,this.projector,this.cross];
+  this.salt=new MeterKit('salt');
+  this.equipment=[this.meters,null,this.ir,this.video,this.receiver,this.book,this.projector,this.cross,null,this.salt];
   this.footprint=new Footprint(sc);
   function fitting(x,y,z,w,h,d,color){
    const b=new Builder();b.add(cube,0,0,0,w,h,d,color);
@@ -898,6 +899,16 @@ export class World{
   this.footprint.draw(s,p,t);
   for(const m of this.objects.values())m.visible=false;
   for(const o of s.items){
+   if(o.spill){
+    const q=o.spill,key='salt:'+o.id;
+    let trail=this.objects.get(key);
+    if(!trail){
+     trail=floorItem({gear:9,setup:true});
+     this.objects.set(key,trail);scene.add(trail);
+    }
+    trail.visible=true;trail.position.set(q.x,0,q.z);trail.rotation.y=q.yaw;
+    trail.userData.update(q,s.t);
+   }
    const kit=o.gear===3&&this.video.failed?null:this.equipment[o.gear];
    if((o.state!=='floor'&&!(o.state==='table'&&(kit||o.on||o.charges!==2)))||feed?.id===o.id)continue;
    if(kit&&!kit.asset)continue;
@@ -915,9 +926,6 @@ export class World{
    }
    if(kit)kit.rest(m,o,interference(s,o),m.position.distanceTo(cam.position),p.focus,s.t,s);
    else m.userData.update?.(s,o,interference(s,o));
-   for(const child of m.children){
-    if(child.name==='middle')child.visible=!o.broken;
-   }
   }
   let count=0;u.teamRoom.value.set(-2,-2,-2);
   for(let f of this.people.values())f.visible=false;
@@ -936,6 +944,7 @@ export class World{
    this.receiver.carried(f,!q.dead&&q.tool===4&&!(q.smoke>s.t)?hand(s,q):null,q.crouch,s.t,q.tool===4&&interference(s,q));
    this.book.carried(f,!q.dead&&q.tool===5&&!(q.smoke>s.t)?0:-1,q.crouch);
    this.projector.carried(f,!q.dead&&q.tool===6&&!(q.smoke>s.t)?0:-1,q.crouch);
+   this.salt.carried(f,!q.dead&&q.tool===9&&!(q.smoke>s.t)?hand(s,q):null,q.crouch,s.t);
    this.video.carried(f,!q.dead&&q.tool===3&&!(q.smoke>s.t)?hand(s,q):null,q.crouch,q.tool===3&&interference(s,q));
    this.meters.carried(f,!q.dead&&q.tool===0&&!(q.smoke>s.t)?reading(s,q).emf:-1,q.crouch);
    if(!q.dead&&q.lamp&&!interference(s,q)&&count<3){
@@ -961,7 +970,7 @@ export class World{
     u.night.value=+night;
     return;
    }
-   if(m.isInstancedMesh){
+   if(m.isInstancedMesh&&m.userData.samples){
     const samples=m.userData.samples;
     for(let i=0;i<samples.length;i++){
      const level=levelAt(where.copy(samples[i]).applyMatrix4(m.matrixWorld));
@@ -992,6 +1001,8 @@ export class World{
   this.r.render(scene,cam);
   const held=!feed&&!me.focus&&!me.dead&&me.tool===0&&!(me.smoke>s.t);
   const light=inside(me)?(u.activeLight.value[room(me)] ? .62 : .074):.51;
+  const saltHeld=!feed&&!me.focus&&!me.dead&&me.tool===9&&!(me.smoke>s.t);
+  this.salt.draw(this.r,cam.aspect,me,t,dt,saltHeld?hand(s,me):null,false,light+u.torch.value*.56,s.t);
   const irHeld=!feed&&!me.focus&&!me.dead&&me.tool===2&&!(me.smoke>s.t);
   const crossHeld=!feed&&!me.focus&&!me.dead&&me.tool===7&&!(me.smoke>s.t);
   const radioHeld=!feed&&!me.focus&&!me.dead&&me.tool===4&&!(me.smoke>s.t);

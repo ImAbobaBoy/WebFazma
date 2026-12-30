@@ -414,3 +414,39 @@ for(let count=1;count<=4;count++){
  if(saved)Object.defineProperty(globalThis,'localStorage',saved);else delete globalThis.localStorage;
 }
 console.log('Table reach, thermal inertia, physical drops, motion history and input assignments OK');
+{
+ const game=createGame([...list,{id:'b',name:'Второй'}],0,6);
+ const {s}=game,{a,b}=s.players,jar=s.items[9];
+ take(game,9);
+ action(game,'place');
+ assert.equal(jar.state,'table');assert(!jar.spill);
+ take(game,9);
+ Object.assign(a,{x:4.15,z:-10.44,yaw:0,pitch:-1.08});
+ action(game,'drop');advance(game,.45);
+ assert(!jar.spill);
+ face(a,jar,.09);action(game,'interact');
+ assert.equal(hand(s,a),jar);
+ Object.assign(a,{x:40,z:40});action(game,'place');
+ assert(!jar.spill);
+ Object.assign(a,{x:4.15,z:-10.44,yaw:0,pitch:-1.08});
+ action(game,'place');action(game,'place');
+ assert.equal(hand(s,a),jar);
+ const spill={...jar.spill};
+ assert.equal(spill.broken,false);
+ advance(game,1.3);
+ assert.notEqual(aim(s,a)?.what,'item');
+ a.pitch=-1.35;
+ action(game,'place');
+ assert.equal(jar.state,'floor');assert.equal(jar.setup,false);
+ Object.assign(b,{x:a.x,z:a.z});face(b,jar,.09);
+ act(game,'b',{a:'interact'});
+ assert.equal(hand(s,b),jar);
+ assert.deepEqual(hand(JSON.parse(JSON.stringify(s)),b).spill,spill);
+ disconnect(game,'b');
+ assert.deepEqual(jar.spill,spill);
+ assert(!s.items.find(o=>o.gear===9&&o!==jar).spill);
+ Object.assign(game.g,{x:spill.x,z:spill.z});tick(game,.025);
+ assert(jar.spill.broken);
+ assert.equal(s.events.filter(e=>e.k==='pour').length,1);
+ console.log('One salt measure, bench, invalid placement, drop, handoff, disconnect and ghost crossing OK');
+}

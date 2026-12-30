@@ -65,24 +65,48 @@ export function makeGear(o,{mesh,block,rect,basic,canvasMat,plaque}){
   }
   for(const q of [-1,1])for(let n=0;n<4;n++)cylinder(0,.06,q*.059+n*.009,.066,.007,0xb9976c,true);
  }else if(k===9&&o.setup){
-  // Two draws for the entire trail. Its middle can still disappear independently.
-  const grains={middle:[],end:[]},matrix=new T.Matrix4(),grain=new T.BoxGeometry(.026,.032,.024);
-  for(let i=-15;i<=15;i++)for(let j=0;j<3;j++)
-   grains[Math.abs(i)<6?'middle':'end'].push(new T.Vector3(i*.021,.026,Math.sin(i*7+j)*.04));
-  for(const [name,positions] of Object.entries(grains)){
-   const strip=new T.InstancedMesh(grain,basic(0xeee7d6),positions.length);
-   strip.name=name;strip.userData.samples=positions;
-   positions.forEach((v,i)=>strip.setMatrixAt(i,matrix.makeTranslation(v.x,v.y,v.z)));
-   root.add(strip);
+  // One instanced draw on either side of the gap and one for the gap itself.
+  const grain=new T.IcosahedronGeometry(1),mat=new T.Matrix4(),parts=[[],[],[]];
+  const normal=grain.attributes.normal,colors=[];
+  for(let i=0;i<normal.count;i++){
+   const light=.67+.31*normal.getY(i)+.08*normal.getX(i);
+   colors.push(light,light,light);
   }
+  grain.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  let seed=942;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  for(let i=0;i<426;i++){
+   const x=(i/425-.5)*.66,z=(rand()-rand())*(i%7?.063:.115)+Math.sin(x*31)*.009;
+   const h=Math.max(0,1-Math.abs(z)*18);
+   const p=new T.Vector3(x,.007+h*h*.012*rand(),z);
+   parts[x<-.089?0:x>.092?2:1].push(p);
+  }
+  for(const positions of parts){
+   const strip=new T.InstancedMesh(grain,basic(0xf0e9da,{vertexColors:true}),positions.length);
+   // Light each short section at its midpoint, not every crystal per frame.
+   strip.position.x=(positions[0].x+positions.at(-1).x)/2;
+   positions.forEach((v,i)=>{
+    v.x-=strip.position.x;
+    const r=.004+rand()*.009;
+    strip.setColorAt(i,new T.Color().setScalar(.72+.37*rand()));
+    strip.setMatrixAt(i,mat.makeRotationY(rand()*6).scale(new T.Vector3(r,r*.85,r*1.36)).setPosition(v));
+   });
+   strip.computeBoundingSphere();root.add(strip);
+  }
+  root.userData.update=(spill,time)=>{
+   const progress=T.MathUtils.clamp((time-spill.at-.37)/.54,0,1);
+   root.children.forEach((strip,i)=>{
+    strip.count=Math.round(parts[i].length*T.MathUtils.clamp(progress*3-i,0,1));
+    strip.visible=strip.count>0&&!(i===1&&spill.broken);
+   });
+  };
  }else{
-  const salt=k===9,r=salt?.102:.065;
-  cylinder(0,r,0,r,.262,salt?0xe1d7b4:0x70422b,true);
-  cylinder(0,r,-.145,r*.69,.077,salt?0x425472:0x39211b,true);
-  cylinder(0,r,-.187,r*.71,.04,salt?0x7d969c:0xc7933b,true);
-  cylinder(0,r,0,r+.002,.151,salt?0x476c84:0xd9c699,true);
-  if(!salt){box(0,r*2+.004,0,.078,.014,.022,0x9b2f26);box(0,r*2+.005,0,.021,.015,.076,0x9b2f26)}
-  else face(0,r*2+.006,0,.127,.072,canvasMat(180,92,c=>{c.fillStyle='#eee6cc';c.font='bold 55px Georgia';c.fillText('NaCl',18,64)}));
+  const r=.065;
+  cylinder(0,r,0,r,.262,0x70422b,true);
+  cylinder(0,r,-.145,r*.69,.077,0x39211b,true);
+  cylinder(0,r,-.187,r*.71,.04,0xc7933b,true);
+  cylinder(0,r,0,r+.002,.151,0xd9c699,true);
+  box(0,r*2+.004,0,.078,.014,.022,0x9b2f26);box(0,r*2+.005,0,.021,.015,.076,0x9b2f26);
  }
  return root;
 }

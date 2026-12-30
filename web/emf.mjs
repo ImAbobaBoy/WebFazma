@@ -66,6 +66,16 @@ const vertexShader=`
   part=channel;
   coord=uv;
   localPos=position;
+  #ifdef SALT
+  if(channel>.5&&channel<1.5){
+   // As the bottle inverts, the bed slides to the neck and funnels out.
+   float lift=smoothstep(.5,.91,press);
+   float line=.008-position.y;
+   float bias=clamp(.65+12.*position.x+8.*position.z,.18,1.);
+   localPos.y=mix(position.y,.033-line*level*bias,lift);
+   localPos.xz*=1.-.45*smoothstep(.002,.026,localPos.y);
+  }
+  #endif
   #ifdef TR204
   if(channel>1.5)localPos.z-=press*.0012;
   #endif
@@ -136,6 +146,9 @@ const fragmentShader=`
   vec3 T=normalize(viewTangent.xyz-base*dot(viewTangent.xyz,base));
   vec3 B=cross(base,T)*viewTangent.w;
   vec3 N=normalize(mat3(T,B,base)*vec3(.69*D.xy,max(D.z,.2)));
+  #ifdef SALT
+  if(!gl_FrontFacing)N=-N;
+  #endif
   vec3 V=normalize(-viewPos),R=reflect(-V,N);
   vec3 key=normalize(vec3(-.66+swing,.72,.95));
   float nv=sat(dot(N,V));
@@ -150,7 +163,19 @@ const fragmentShader=`
   vec3 refl=sky+soft*vec3(2.4,2.25,2.1)+edge*vec3(1.47,1.79,2.14)+upper*vec3(2.9,2.62,2.26)+small*vec3(1.45);
   vec3 ambient=vec3(.274,.285,.32)+.86*sat(dot(key,N))*vec3(1.,.945,.862)+.23*max(N.x,0.)*vec3(.72,.86,1.);
   vec3 c=(A*ambient*(1.-metal*.92)+F*refl)*illumination*ao;
-  #ifdef TR204
+  float alpha=1.;
+  #ifdef SALT
+  if(part>1.5){
+   float heel=1.-smoothstep(-.049,-.042,localPos.y);
+   float rim=pow(side,3.)+.32*heel+.25*smoothstep(.019,.028,localPos.y);
+   float highlight=soft+edge+upper+small;
+   alpha=clamp(.065+rough*.36+rim*.59+.42*highlight,.08,.91);
+   c=(A*(.19+.23*rim)+refl*(.41+.34*rim))*illumination;
+   if(!gl_FrontFacing)alpha*=.54;
+  }else if(part>.5){
+   c=mix(c,A*illumination,.36);
+  }
+  #elif defined(TR204)
   vec3 honey=vec3(1.,.419,.085);
   if(part>.5&&part<1.5){
    vec2 mm=localPos.xy*vec2(1000.,978.261);
@@ -251,7 +276,7 @@ const fragmentShader=`
   }
   #endif
   c=mix(c,dot(c,vec3(.262,.644,.094))*vec3(.64,1.25,.84),night);
-  gl_FragColor=vec4(c,1.);
+  gl_FragColor=vec4(c,alpha);
   #include <colorspace_fragment>
  }
 `;
@@ -299,6 +324,7 @@ export function meterMesh(asset,detail=0){
   level:{value:0},press:{value:0}
  }});
  if(asset.laser)m.defines={LASER:1};
+ if(asset.salt)m.defines={SALT:1};
  if(asset.book)m.defines={FOLIO:1};
  if(asset.ir){m.defines={IR:1};screen(m)}
  if(asset.cross)m.defines={VESPER:1};
@@ -312,6 +338,17 @@ export function meterMesh(asset,detail=0){
   m.defines={TR204:1};
   m.uniforms.needle={value:24};
   m.uniforms.reply={value:0};
+ }
+ if(asset.salt){
+  const {full,glass}=asset.layers[detail];
+  const jar=new T.Mesh(full,m),shell=new T.Mesh(glass,m.clone());
+  m.side=T.DoubleSide;
+  jar.name='Salt';shell.name='Glass';
+  shell.material.uniforms=m.uniforms;
+  shell.material.transparent=true;shell.material.depthWrite=false;
+  shell.material.side=T.DoubleSide;
+  jar.userData.meter=shell.userData.meter=true;
+  jar.add(shell);return jar;
  }
  const meter=new T.Mesh(asset.geometry[detail],m);
  meter.name=asset.laser?'L-96':asset.book?'Folio':asset.video?'V-124':asset.radio?'TR-204':asset.cross?'Vesper':asset.ir?'IR-550':'EMF-05';
@@ -333,9 +370,9 @@ function standHeight(geometry){
 }
 // A soft footprint follows the shoulder and the taper. It stays on the
 // receiving surface and is disabled in flight.
-function softContact(ir,cross,radio,book){
+function softContact(ir,cross,radio,book,salt){
  const mesh=new T.Mesh(book?new T.PlaneGeometry(.96,.72):radio?new T.PlaneGeometry(.57,.30):cross?new T.PlaneGeometry(.52,.74):ir?new T.PlaneGeometry(.54,.42):new T.PlaneGeometry(.325,.555),new T.ShaderMaterial({
-  defines:book?{FOLIO:1}:radio?{TR204:1}:cross?{VESPER:1}:ir?{IR:1}:{},
+  defines:salt?{SALT:1}:book?{FOLIO:1}:radio?{TR204:1}:cross?{VESPER:1}:ir?{IR:1}:{},
   depthWrite:false,transparent:true,
   vertexShader:`
    varying vec2 at;
@@ -349,7 +386,9 @@ function softContact(ir,cross,radio,book){
     return length(max(d,0.))+min(max(d.x,d.y),0.)-.026;
    }
    void main(){
-    #ifdef FOLIO
+    #ifdef SALT
+    float d=rounded(at,vec2(.079));
+    #elif defined(FOLIO)
     float d=rounded(at,vec2(.385,.268));
     #elif defined(TR204)
     float d=rounded(at,vec2(.198,.064));
@@ -391,21 +430,54 @@ function tune(m,item,t,fail){
   ? .32+(age>.42&&age<1.2?.68*Math.sin((age-.42)*Math.PI/.26)**2:0)
   : 0;
 }
+// Share the GPU buffers between full and empty jars. Only glass blends.
+function saltLayers(geo){
+ const {index,attributes}=geo;
+ const first=part=>index.array.findIndex(i=>attributes.channel.array[i]===part);
+ const salt=first(1),glass=first(2);
+ function range(start,end){
+  const layer=new T.BufferGeometry();
+  for(const [name,a] of Object.entries(attributes))layer.setAttribute(name,a);
+  layer.setIndex(index);layer.setDrawRange(start,end-start);
+  layer.boundingSphere=geo.boundingSphere;
+  return layer;
+ }
+ return {full:range(0,glass),empty:range(0,salt),glass:range(glass,index.count)};
+}
+function pour(jar,asset,detail,item,time){
+ const age=item.spill?(item.state==='hand'?time-item.spill.at:2):-1;
+ const curve=(a,b)=>T.MathUtils.smoothstep(age,a,b);
+ const tilt=curve(0,.35)-curve(.84,1.21);
+ const level=age<0?1:1-curve(.23,.84);
+ const layers=asset.layers[detail];
+ jar.geometry=level>0?layers.full:layers.empty;
+ jar.children[0].geometry=layers.glass;
+ jar.material.uniforms.level.value=level;
+ jar.material.uniforms.press.value=tilt;
+ return tilt;
+}
 export class MeterKit{
  constructor(name='emf-05'){
   const ir=this.ir=name==='ir-550',cross=this.cross=name==='vesper';
   const radio=this.radio=name==='tr-204',book=this.book=name==='folio';
   const laser=this.laser=name==='l-96';
+  const salt=this.salt=name==='salt';
   this.scene=new T.Scene();
   this.camera=new T.PerspectiveCamera(33,1,.04,1.4);
   this.ready=loadAsset(name).catch(()=>loadAsset(name)).then(asset=>{
    asset.laser=laser;asset.book=book;asset.ir=ir;asset.cross=cross;asset.radio=radio;
+   if(salt){asset.salt=true;asset.layers=asset.geometry.map(saltLayers)}
    this.asset=asset;this.hand=meterMesh(asset,laser?1:0);
    this.hand.add(makeGrip(this.hand.material.uniforms.illumination,asset.maps[2],name));
    this.scene.add(this.hand);
    if(laser)return true;
    this.height=book?0:radio?.1152:cross?.0205:ir?.0474:standHeight(asset.geometry[0]);
-   this.contact=softContact(ir,cross,radio,book);
+   this.contact=softContact(ir,cross,radio,book,salt);
+   if(salt){
+    this.stream=new T.InstancedMesh(new T.OctahedronGeometry(1),new T.MeshBasicMaterial(),138);
+    this.stream.frustumCulled=false;this.stream.visible=false;
+    this.scene.add(this.stream);
+   }
    return true;
   }).catch(err=>{this.failed=true;console.warn(name,err);return false});
  }
@@ -435,6 +507,11 @@ export class MeterKit{
    return;
   }
   const close=distance<(zoom?2.36:1.28);
+  if(this.salt){
+   m.scale.setScalar(2.6);m.rotation.y=.47;
+   m.position.y=ground+.049*2.6;
+   pour(m,this.asset,close?0:1,item,time);return;
+  }
   m.geometry=this.asset.geometry[close?0:1];
   if(this.radio){
    m.scale.setScalar(2.4);m.position.y=this.height+ground;
@@ -461,10 +538,10 @@ export class MeterKit{
   m.material.uniforms.level.value=item.on&&!fail?item.level||1:0;
  }
  carried(body,emf,crouch,time,fail){
-  const key=this.laser?'projector':this.book?'folio':this.radio?'receiver':this.cross?'cross':this.ir?'ir':'emitter';
+  const key=this.salt?'salt':this.laser?'projector':this.book?'folio':this.radio?'receiver':this.cross?'cross':this.ir?'ir':'emitter';
   let group=body.userData[key];
   if(group)group.visible=false;
-  if((this.ir||this.cross||this.radio?emf==null:emf<0)||!this.asset)return;
+  if((this.ir||this.cross||this.radio||this.salt?emf==null:emf<0)||!this.asset)return;
   if(!group){
    group=body.userData[key]=this.prop();
    body.add(group);
@@ -472,19 +549,21 @@ export class MeterKit{
    group.rotation.set(-.54,Math.PI,.05,'YXZ');
    if(this.book){group.rotation.x=-.96;group.position.set(-.2,1.32,.68)}
    if(this.laser){group.rotation.set(.16,-.26,0);group.position.set(-.27,1.39,.65)}
+   if(this.salt){group.rotation.set(.16,-.32,0);group.position.set(-.27,1.38,.68)}
    if(this.cross){group.rotation.x=-.19;group.position.y+=.078}
    if(this.radio){group.rotation.x=.14;group.position.x+=.085}
    group.scale.setScalar(1.63);
   }
   group.scale.y=1.63/(crouch ? .7 : 1);
-  if(this.radio)tune(group.children[0],emf,time,fail);
+  if(this.salt)group.children[0].rotation.z=-2.45*pour(group.children[0],this.asset,1,emf,time);
+  else if(this.radio)tune(group.children[0],emf,time,fail);
   else if(this.ir)group.children[0].material.userData.display(emf);
   else group.children[0].material.uniforms.level.value=emf;
   group.visible=true;
   body.userData.arms[0].rotation.x=-1.35;
  }
  draw(renderer,aspect,p,now,dt,level,power,brightness,time){
-  if((this.ir||this.cross||this.radio?level==null:level<0)||!this.hand){this.active=false;return}
+  if((this.ir||this.cross||this.radio||this.salt?level==null:level<0)||!this.hand){this.active=false;return}
   const camera=this.camera,m=this.hand,u=m.material.uniforms;
   if(!this.active){
    this.yaw=p.yaw;this.pitch=p.pitch;this.sway=0;this.bob=0;this.lean=0;
@@ -501,7 +580,7 @@ export class MeterKit{
   if(aspect!==this.aspect){
    this.aspect=aspect;
    const shift=this.book?.247:this.radio?.214:Math.min(.299,.19+aspect*.056);
-   camera.setViewOffset(aspect,1,-shift*aspect,-.5+(this.book?.213:this.radio?.243:.135)*amp,aspect,1);
+   camera.setViewOffset(aspect,1,-shift*aspect,-.5+(this.salt?.243:this.book?.213:this.radio?.243:.135)*amp,aspect,1);
   }
   const beat=Math.sin(now*1.73),walk=this.bob*Math.sin(now*11);
   m.rotation.set(-.255+this.lean+walk*.013,.306+this.sway+.017*beat,.122+this.sway*.27+.009*beat+this.bob*.021*Math.sin(now*5.5),'ZXY');
@@ -532,7 +611,32 @@ export class MeterKit{
   u.swing.value=.14*Math.sin(p.yaw)+this.sway;
   u.press.value=Math.sin(Math.PI*Math.min((now-this.pressTime)/.18,1));
   u.illumination.value=brightness;
-  if(this.radio){
+  if(this.salt){
+   const tilt=pour(m,this.asset,0,level,time);
+   const age=level.spill?time-level.spill.at:-1;
+   const shake=Math.sin(age*39)*tilt;
+   m.rotation.set(.35+this.lean+walk*.014-.53*tilt,.54+this.sway+.016*beat-3.13*tilt,.05+1.93*tilt+.046*shake+.01*beat,'ZXY');
+   m.position.z=(-.416-.05*tilt)/amp;
+   m.position.x+=tilt*(-.055+.043*(age-.55));
+   m.position.y+=.009+tilt*.015+.002*shake;
+   const stream=this.stream;
+   stream.visible=age>.28&&age<1.04;
+   if(stream.visible){
+    const point=new T.Vector3(),mat=new T.Matrix4();
+    stream.material.color.setRGB(.94*brightness,.89*brightness,.8*brightness);
+    let count=0;
+    for(let i=0;i<stream.instanceMatrix.count;i++){
+     const t=(age-.28+i*.00163)%.214;
+     if(age-t<.28||age-t>.84)continue;
+     const angle=i*Math.PI/4;
+     point.set(.0124*Math.cos(angle),.049,.0124*Math.sin(angle)).applyQuaternion(m.quaternion).add(m.position);
+     point.x-=t*(.15+.056*Math.sin(i*17));point.y-=t*(.18+4.9*t);point.z+=t*.08*Math.sin(i);
+     const r=.00048+.00027*Math.sin(i*53);
+     stream.setMatrixAt(count++,mat.makeScale(r,1.78*r,r).setPosition(point));
+    }
+    stream.count=count;stream.instanceMatrix.needsUpdate=true;
+   }
+  }else if(this.radio){
    m.rotation.set(.185+this.lean+walk*.01,.36+this.sway*.73,.061+this.sway*.21+.008*beat,'ZXY');
    m.position.z=-.514/amp;
    tune(m,level,time,!power);

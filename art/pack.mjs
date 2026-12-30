@@ -22,9 +22,15 @@ for(const name of ['albedo','orm','normal']){
  g.textures.push({source:g.images.length});
  g.images.push({mimeType:'image/jpeg',name:title+' '+name,bufferView:push(image)});
 }
-for(const name of parts){
- g.materials.push({name,extras:{channel:g.materials.length},pbrMetallicRoughness:{baseColorTexture:{index:0},metallicRoughnessTexture:{index:1}},
-  occlusionTexture:{index:1},normalTexture:{index:2,scale:.69}});
+for(const part of parts){
+ const {name,alpha}=typeof part==='string'?{name:part}:part;
+ const material={name,extras:{channel:g.materials.length},pbrMetallicRoughness:{baseColorTexture:{index:0},metallicRoughnessTexture:{index:1}},
+  occlusionTexture:{index:1},normalTexture:{index:2,scale:.69}};
+ if(alpha!=null){
+  material.pbrMetallicRoughness.baseColorFactor=[1,1,1,alpha];
+  material.doubleSided=true;material.alphaMode='BLEND';
+ }
+ g.materials.push(material);
 }
 for(const far of [false,true]){
  const {geo,groups}=generate(far);
