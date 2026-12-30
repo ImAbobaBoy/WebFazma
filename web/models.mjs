@@ -33,14 +33,6 @@ export function makeGear(o,{mesh,block,rect,basic,canvasMat,plaque}){
    for(let i=-3;i<4;i++)box(.022*i,.137,.113,.009,.009,.061,ink);
    cylinder(.08,.063,-.265,.011,.216,ink,true);
   }else cylinder(0,.079,-.199,.045,.089,metal,true);
- }else if(k===1){
-  cylinder(0,.077,.038,.059,.324,0x373341,true);
-  cylinder(0,.077,-.122,.062,.1,0x242126,true,.087);
-  for(let i=0;i<4;i++)cylinder(0,.077,-.139-i*.019,.083,.012,ink,true);
-  cylinder(0,.077,-.19,.075,.033,0x9056b8,true);
-  const lens=cylinder(0,.077,-.21,.059,.019,0xc378ff,true);lens.name='led';
-  for(let i=0;i<6;i++)cylinder(0,.077,.069+i*.021,.062,.01,rubber,true);
-  root.userData.update=(s,item,fail)=>lens.visible=item.on&&!fail;
  }else if(k===3){
   const y=o.setup?1.01:.115;
   if(o.setup)for(let i=0;i<3;i++){

@@ -59,7 +59,7 @@ const vertexShader=`
  #ifdef TONIC
  uniform mat4 motion[11];
  #endif
- #ifdef VIDEO
+ #if defined(VIDEO) || defined(UV365)
  uniform float fold;
  #endif
  varying vec2 coord;
@@ -70,6 +70,16 @@ const vertexShader=`
   part=channel;
   coord=uv;
   localPos=position;
+  #ifdef UV365
+  if(channel>2.5&&channel<3.5)localPos.z-=press*.0011;
+  if(channel>3.5&&channel<4.5){
+   // The wrist loop hangs down when lifted. Its eye stays in the end cap.
+   float angle=-fold*smoothstep(-.064,-.054,position.y);
+   float cs=cos(angle),sn=sin(angle);
+   vec2 anchor=vec2(-.064,-.013);
+   localPos.yz=anchor+mat2(cs,sn,-sn,cs)*(position.yz-anchor);
+  }
+  #endif
   #ifdef INCENSE
   if(level>0.&&position.y>.029){
    float loss=clamp((position.y-.029)/.036,0.,1.);
@@ -185,7 +195,28 @@ const fragmentShader=`
   vec3 ambient=vec3(.274,.285,.32)+.86*sat(dot(key,N))*vec3(1.,.945,.862)+.23*max(N.x,0.)*vec3(.72,.86,1.);
   vec3 c=(A*ambient*(1.-metal*.92)+F*refl)*illumination*ao;
   float alpha=1.;
-  #ifdef TONIC
+  #ifdef UV365
+  float mm=localPos.y*1000.;
+  vec3 violet=vec3(.32,.048,1.);
+  if(part>4.5){
+   c+=level*vec3(.8,.52,1.8);
+  }else if(part>1.5&&part<2.5){
+   float r=length((coord*1024.-vec2(638.,895.))/106.);
+   float core=1.-smoothstep(.15,.82,r);
+   c+=vec3(.086,.045,.13)*illumination*(.56+.44*nv);
+   c+=level*(violet*(1.12+1.6*core)+vec3(1.,.79,.95)*core*core);
+  }else if(part>.5&&part<1.5){
+   c+=level*violet*(.4+.88*side);
+  }else if(part<.5){
+   float bore=1.-smoothstep(.0165,.0179,length(localPos.xz));
+   float mouth=smoothstep(64.,67.,mm)*bore;
+   c+=violet*(mouth*(.05*illumination+.57*level));
+   // Narrow reflected spill over the lip and around the pilot window.
+   float rim=smoothstep(69.,74.,mm);
+   vec3 pin=localPos*1000.-vec3(0.,29.9,16.3);
+   c+=level*violet*(.29*rim+.25*exp(-dot(pin,pin)*.102));
+  }
+  #elif defined(TONIC)
   if(part>11.5){
    float wall=pow(side,2.4);
    float rim=smoothstep(.018,.029,localPos.y)+1.-smoothstep(-.037,-.032,localPos.y);
@@ -387,6 +418,7 @@ export function meterMesh(asset,detail=0){
   level:{value:0},press:{value:0}
  }});
  if(asset.laser)m.defines={LASER:1};
+ if(asset.uvLamp){m.defines={UV365:1};m.uniforms.fold={value:0}}
  if(asset.salt)m.defines={SALT:1};
  if(asset.incense)m.defines={INCENSE:1};
  if(asset.tonic){
@@ -428,7 +460,7 @@ export function meterMesh(asset,detail=0){
   jar.add(shell);return jar;
  }
  const meter=new T.Mesh(asset.geometry[detail],m);
- meter.name=asset.incense?'Incense':asset.laser?'L-96':asset.book?'Folio':asset.video?'V-124':asset.radio?'TR-204':asset.cross?'Vesper':asset.ir?'IR-550':'EMF-05';
+ meter.name=asset.uvLamp?'UV 365':asset.incense?'Incense':asset.laser?'L-96':asset.book?'Folio':asset.video?'V-124':asset.radio?'TR-204':asset.cross?'Vesper':asset.ir?'IR-550':'EMF-05';
  return meter;
 }
 const pose=-Math.PI*.5+.068;
@@ -447,9 +479,9 @@ function standHeight(geometry){
 }
 // A soft footprint follows the shoulder and the taper. It stays on the
 // receiving surface and is disabled in flight.
-function softContact(ir,cross,radio,book,salt,incense){
+function softContact(ir,cross,radio,book,salt,incense,uvLamp){
  const mesh=new T.Mesh(book?new T.PlaneGeometry(.96,.72):radio?new T.PlaneGeometry(.57,.30):cross?new T.PlaneGeometry(.52,.74):ir?new T.PlaneGeometry(.54,.42):new T.PlaneGeometry(.325,.555),new T.ShaderMaterial({
-  defines:incense?{INCENSE:1}:salt?{SALT:1}:book?{FOLIO:1}:radio?{TR204:1}:cross?{VESPER:1}:ir?{IR:1}:{},
+  defines:uvLamp?{UV365:1}:incense?{INCENSE:1}:salt?{SALT:1}:book?{FOLIO:1}:radio?{TR204:1}:cross?{VESPER:1}:ir?{IR:1}:{},
   depthWrite:false,transparent:true,
   vertexShader:`
    varying vec2 at;
@@ -463,7 +495,9 @@ function softContact(ir,cross,radio,book,salt,incense){
     return length(max(d,0.))+min(max(d.x,d.y),0.)-.026;
    }
    void main(){
-    #ifdef INCENSE
+    #ifdef UV365
+    float d=rounded(at,vec2(.036+.018*smoothstep(-.1,-.068,at.y),.204));
+    #elif defined(INCENSE)
     float d=rounded(at,vec2(.036,.202));
     #elif defined(SALT)
     float d=rounded(at,vec2(.079));
@@ -542,18 +576,25 @@ export class MeterKit{
   const laser=this.laser=name==='l-96';
   const salt=this.salt=name==='salt';
   const incense=this.incense=name==='incense';
+  const uvLamp=this.uvLamp=name==='uv-365';
   this.scene=new T.Scene();
   this.camera=new T.PerspectiveCamera(33,1,.04,1.4);
   this.ready=loadAsset(name).catch(()=>loadAsset(name)).then(asset=>{
    asset.laser=laser;asset.book=book;asset.ir=ir;asset.cross=cross;asset.radio=radio;
    asset.incense=incense;
+   asset.uvLamp=uvLamp;
    if(salt){asset.salt=true;asset.layers=asset.geometry.map(saltLayers)}
    this.asset=asset;this.hand=meterMesh(asset,laser?1:0);
-   this.hand.add(makeGrip(this.hand.material.uniforms.illumination,asset.maps[2],name));
+   const grip=makeGrip(this.hand.material.uniforms.illumination,asset.maps[2],name);
+   if(uvLamp){
+    grip.material.uniforms.push=this.hand.material.uniforms.press;
+    grip.material.uniforms.lit=this.hand.material.uniforms.level;
+   }
+   this.hand.add(grip);
    this.scene.add(this.hand);
    if(laser)return true;
    this.height=book?0:radio?.1152:cross?.0205:ir?.0474:standHeight(asset.geometry[0]);
-   this.contact=softContact(ir,cross,radio,book,salt,incense);
+   this.contact=softContact(ir,cross,radio,book,salt,incense,uvLamp);
    if(salt){
     this.stream=new T.InstancedMesh(new T.OctahedronGeometry(1),new T.MeshBasicMaterial(),138);
     this.stream.frustumCulled=false;this.stream.visible=false;
@@ -594,6 +635,15 @@ export class MeterKit{
    pour(m,this.asset,close?0:1,item,time);return;
   }
   m.geometry=this.asset.geometry[close?0:1];
+  if(this.uvLamp){
+   m.scale.setScalar(2.82);
+   m.rotation.set(Math.PI/2-.043,-.27,0,'YXZ');
+   m.rotateY(Math.PI);
+   m.position.y=ground+.0487;
+   shadow.rotation.set(-Math.PI/2,-.27,0,'YXZ');
+   m.material.uniforms.level.value=+(item.on&&!fail);
+   return;
+  }
   if(this.incense){
    m.rotation.set(-Math.PI*.5,-.22,0,'YXZ');
    shadow.rotation.set(-Math.PI*.5,-.22,0,'YXZ');
@@ -625,8 +675,8 @@ export class MeterKit{
   m.scale.setScalar(worldScale);
   m.material.uniforms.level.value=item.on&&!fail?item.level||1:0;
  }
- carried(body,emf,crouch,time,fail){
-  const key=this.incense?'incense':this.salt?'salt':this.laser?'projector':this.book?'folio':this.radio?'receiver':this.cross?'cross':this.ir?'ir':'emitter';
+ carried(body,emf,crouch,time,fail,pitch=0){
+  const key=this.uvLamp?'uvLamp':this.incense?'incense':this.salt?'salt':this.laser?'projector':this.book?'folio':this.radio?'receiver':this.cross?'cross':this.ir?'ir':'emitter';
   let group=body.userData[key];
   if(group)group.visible=false;
   if((this.ir||this.cross||this.radio||this.salt?emf==null:emf<0)||!this.asset)return;
@@ -644,6 +694,11 @@ export class MeterKit{
    group.scale.setScalar(1.63);
   }
   group.scale.y=1.63/(crouch ? .7 : 1);
+  if(this.uvLamp){
+   group.position.set(-.31,1.33,.704);
+   group.rotation.set(Math.PI/2-pitch,0,0);
+   group.children[0].material.uniforms.fold.value=-Math.PI/2-pitch;
+  }
   if(this.incense)smoulder(group.children[0],emf,false);
   else if(this.salt)group.children[0].rotation.z=-2.45*pour(group.children[0],this.asset,1,emf,time);
   else if(this.radio)tune(group.children[0],emf,time,fail);
@@ -675,6 +730,13 @@ export class MeterKit{
   const beat=Math.sin(now*1.73),walk=this.bob*Math.sin(now*11);
   m.rotation.set(-.255+this.lean+walk*.013,.306+this.sway+.017*beat,.122+this.sway*.27+.009*beat+this.bob*.021*Math.sin(now*5.5),'ZXY');
   m.position.set(this.sway*.026+.00081*beat,this.lean*.027+walk*.0016+.00088*beat,-.42/amp);
+  if(this.uvLamp){
+   m.rotation.set(-.85+this.lean+walk*.016,.15+this.sway*.58,.742+this.sway*.37+.014*beat,'ZXY');
+   m.position.x-=.017;
+   m.position.y+=.009;
+   m.position.z=-.341/amp;
+   u.fold.value=2.14+.078*walk+.035*beat;
+  }
   if(this.laser){
    m.rotation.set(.31+this.lean+walk*.014,-.52+this.sway+.016*beat,.028+.18*this.sway+.01*beat,'ZXY');
    m.position.z=-.406/amp;

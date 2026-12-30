@@ -2,7 +2,7 @@ import {reading,powered,interference} from './logic.mjs';
 const displays=new WeakMap();
 export function device(canvas,s,p,time){
  const tool=p.dead?-1:p.tool;
- if(tool===0||tool===2||tool===7)return; // Drawn in WebGL.
+ if(tool===0||tool===1||tool===2||tool===7)return; // Drawn in WebGL.
  const {temp}=reading(s,p),active=powered(s,p);
  const failed=active&&interference(s,p),on=active&&!failed;
  // Sway moves the composited layer. Only the digits, lights, charges,
@@ -38,12 +38,6 @@ export function device(canvas,s,p,time){
   for(let j=0;j<12;j++)rect(-72+9*j,179,4,57,2,'#0d1010');
  }else{
   if(tool===4){rect(42,-101,12,137,5,'#151719','#373938');rect(36,-11,24,22,4,shell)}
-  if(tool===1){
-   rect(-55,28,110,285,26,rubber,rim);
-   rect(-73,0,146,82,16,shell,rim);
-   for(let j=0;j<5;j++)rect(-78,12+j*11,156,8,2,rubber);
-   rect(-70,0,140,7,3,on?'#a967ff':'#211633');label('UV • 365',0,122,16);
-  }else{
    rect(-92,-10,184,336,23,'#090c0b','#393c35');rect(-85,-7,166,331,19,shell,rim);
    rect(-74,5,144,216,11,'#1e2729','#08090b');
    label(tool===2?'ТМ — 03':'R • 104',0,32,14);
@@ -53,7 +47,6 @@ export function device(canvas,s,p,time){
    for(let j=-1;j<=1;j++)rect(j*39-15,154,31,32,7,j===0?orange:'#101417','#4c504c');
    if(tool===4){rect(-57,200,14,7,3,on&&p.answer>s.t?'#f69438':'#443b26');label('RX',-25,207,10)}
    for(const x of [-77,70])for(const y of [12,234])rect(x,y,7,7,4,'#080a0c',rim);
-  }
  }
  // Gloved hand.
  rect(27,189,137,198,49,rubber,'#323231');rect(-29,217,142,55,25,rubber,'#303432');

@@ -37,7 +37,23 @@ export function makeGrip(light,fibre,model='emf-05'){
    }
   }
  }
- if(model==='tonic'){
+ if(model==='uv-365'){
+  // Hold the knurled barrel low, thumb beside the recessed switch.
+  pad([[103,-152,-42,33,32],[77,-111,-32,34,32],[52,-77,-19,31,29],
+   [37,-53,-9,25,24],[31,-29,-3,21,19],[27,-12,-6,15,14],
+   [24,-4,-10,8,8],[23,1,-11,.2,.2]],[1,0,0],150,75,false);
+  for(let i=0;i<4;i++){
+   const y=-18-i*16,r=1-i*.035;
+   pad([[31,y-6,-8,8,8],[19,y-5,-16,10,10],[3,y-3,-22,10,9],
+    [-11*r,y,-19,9.5,9],[-21*r,y+1,-9,9,9],[-21*r,y+2,4,9,9],
+    [-16*r,y+2,14,8,8],[-9*r,y+1,19,6,6],[-5*r,y,20,.2,.2]],
+    [0,1,0],84,46,false);
+  }
+  pad([[51,-75,-13,.3,.3],[44,-61,-6,16,14],[38,-42,7,18,17],[32,-23,15,16,14],
+   [26,-11,17,13,12],[21,-1,18,11,11],[17,7,19,10,10],
+   [14,12,19,8,8],[12,15,19,5,5],[11,16.5,19,.2,.2]],
+   [0,0,1],108,65,true);
+ }else if(model==='tonic'){
   pad([[124,-139,1,29,30],[76,-83,3,33,28],[49,-53,0,29,26],
    [37,-32,-6,24,21],[32,-14,-9,16,16],[29,-3,-12,10,9],[26,1,-14,.2,.2]],[1,0,0],149,96,false);
   for(let i=0;i<3;i++){
@@ -248,10 +264,13 @@ export function makeGrip(light,fibre,model='emf-05'){
   norm.setXYZ(a,axis.x,axis.y,axis.z);norm.setXYZ(b,axis.x,axis.y,axis.z);
  }
  const material=new T.ShaderMaterial({
-  defines:model==='tonic-cap'?{TWIST:1}:{},
+  defines:model==='tonic-cap'?{TWIST:1}:model==='uv-365'?{UV365:1}:{},
   uniforms:{light,fibre:{value:fibre},wrist:{value:0}},
   vertexShader:`
    attribute float contact;
+   #ifdef UV365
+   uniform float push;
+   #endif
    #ifdef TWIST
    uniform float wrist;
    #endif
@@ -263,6 +282,10 @@ export function makeGrip(light,fibre,model='emf-05'){
     p=position;
     coord=uv;
     vec3 surface=position,n=normal;
+    #ifdef UV365
+    float thumb=smoothstep(-.017,.014,p.y)*smoothstep(.005,.016,p.z);
+    surface+=thumb*push*vec3(-.010,.005,-.0017);
+    #endif
     #ifdef TWIST
     // Let the fingers turn around the cap without swinging the elbow
     // around its axis. Blend out that rotation beyond the wrist.
@@ -278,6 +301,9 @@ export function makeGrip(light,fibre,model='emf-05'){
   fragmentShader:`
    uniform sampler2D fibre;
    uniform float light;
+   #ifdef UV365
+   uniform float lit;
+   #endif
    varying vec2 coord;
    varying float shade;
    varying vec3 nrm,p;
@@ -301,7 +327,11 @@ export function makeGrip(light,fibre,model='emf-05'){
     float wrap=.35+.7*max(0.,dot(n,normalize(vec3(-.6,.93,.8))));
     float shine=pow(max(0.,dot(n,normalize(vec3(-.33,.46,.88)))),16.)*.009;
     float rim=pow(1.-clamp(n.z,0.,1.),3.)*.017;
-    gl_FragColor=vec4((base*wrap+shine+rim)*light*shade,1.);
+    vec3 color=(base*wrap+shine+rim)*light*shade;
+    #ifdef UV365
+    color+=lit*vec3(.013,.003,.038)*smoothstep(-.029,.025,p.y)*(.24+.76*max(n.y,0.));
+    #endif
+    gl_FragColor=vec4(color,1.);
     #include <colorspace_fragment>
    }`
  });

@@ -534,22 +534,11 @@ function printMat(){
 function floorItem(o){
  return makeGear(o,{mesh,block,rect,basic,canvasMat,plaque});
 }
-// Inactive tools use a shared, baked mesh per model. The printed mat and
-// contact shadows are a single draw and change only when the table changes.
+// The printed mat and contact shadows are a single draw. All tools now use
+// their own glTF meshes, shared with the floor and first-person views.
 class Workbench{
  constructor(scene,station){
   this.station=station;this.root=new T.Group();scene.add(this.root);
-  this.models=[];this.copies=[];
-  for(let k=0;k<gear.length;k++){
-   if(k!==1)continue;
-   const source=floorItem({gear:k,setup:false}),b=new Builder();
-   source.updateMatrixWorld();
-   source.traverse(m=>{
-    if(!m.geometry||m.name==='led')return;
-    b.append(m.geometry,m.matrixWorld,m.material.color.getHex(),0);
-   });
-   const proto=b.done(this.root,station);proto.visible=false;this.models[k]=proto;
-  }
  }
  build({x,y,z,w,d,rows}){
   if(this.frame){
@@ -589,7 +578,6 @@ class Workbench{
   const current=items.map(o=>o.id+'@'+o.x+','+o.z+':'+o.charges+Number(o.on)).join('|');
   if(this.previous===current)return;
   this.previous=current;
-  for(const ob of this.copies)if(ob)ob.visible=false;
   const map=this.mat.material.map,canvas=map.image,c=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
   c.setTransform(1,0,0,1,0,0);c.fillStyle='#374d47';c.fillRect(0,0,w,h);
   c.fillStyle='#ffffff0a';
@@ -601,11 +589,6 @@ class Workbench{
    c.strokeRect(x-scale*.255,y-scale*.376,scale*.51,scale*.75);
   }
   for(const o of items){
-   if(this.models[o.gear]&&!o.on&&o.charges===2){
-    let ob=this.copies[o.id];
-    if(!ob){ob=this.copies[o.id]=this.models[o.gear].clone();this.root.add(ob)}
-    ob.visible=true;ob.position.set(o.x,o.y,o.z);ob.rotation.y=o.yaw;
-   }
    c.setTransform(1,0,0,1,w/2+(o.x-b.x)*scale,h/2+(o.z-b.z)*scale);
    c.rotate(o.yaw);
    c.save();c.scale(1,1.51);
@@ -704,7 +687,8 @@ export class World{
   this.salt=new MeterKit('salt');
   this.incense=new MeterKit('incense');
   this.tonic=new Tonic();
-  this.equipment=[this.meters,null,this.ir,this.video,this.receiver,this.book,this.projector,this.cross,this.incense,this.salt,this.tonic];
+  this.uvLamp=new MeterKit('uv-365');
+  this.equipment=[this.meters,this.uvLamp,this.ir,this.video,this.receiver,this.book,this.projector,this.cross,this.incense,this.salt,this.tonic];
   this.footprint=new Footprint(sc);
   function fitting(x,y,z,w,h,d,color){
    const b=new Builder();b.add(cube,0,0,0,w,h,d,color);
@@ -943,6 +927,7 @@ export class World{
     f.userData.arms[j].rotation.x=-leg.rotation.x*.62;
    });
    this.tonic.carried(f,q,s.t);
+   this.uvLamp.carried(f,!q.dead&&q.tool===1&&!(q.smoke>s.t)?+(powered(s,q)&&!interference(s,q)):-1,q.crouch,s.t,false,q.pitch);
    this.ir.carried(f,!q.dead&&q.tool===2&&!(q.smoke>s.t)?(reading(s,q).temp??-999):null,q.crouch);
    this.cross.carried(f,!q.dead&&q.tool===7&&!(q.smoke>s.t)?hand(s,q)?.charges??null:null,q.crouch);
    this.receiver.carried(f,!q.dead&&q.tool===4&&!(q.smoke>s.t)?hand(s,q):null,q.crouch,s.t,q.tool===4&&interference(s,q));
@@ -1006,6 +991,8 @@ export class World{
   this.r.render(scene,cam);
   const held=!feed&&!me.focus&&!me.dead&&me.tool===0&&!(me.smoke>s.t);
   const light=inside(me)?(u.activeLight.value[room(me)] ? .62 : .074):.51;
+  const uvHeld=!feed&&!me.focus&&!me.dead&&me.tool===1&&!(me.smoke>s.t);
+  this.uvLamp.draw(this.r,cam.aspect,me,t,dt,uvHeld?u.uv.value:-1,uvHeld&&powered(s,me),light+u.torch.value*.56+.12*u.uv.value);
   this.tonic.draw(this.r,cam.aspect,me,t,dt,light+u.torch.value*.56,s.t,feed||me.focus);
   const saltHeld=!feed&&!me.focus&&!me.dead&&me.tool===9&&!(me.smoke>s.t);
   this.incense.draw(this.r,cam.aspect,me,t,dt,feed||me.focus?-1:incenseState(me,s.t),false,light+u.torch.value*.56);
