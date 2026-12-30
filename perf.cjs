@@ -1,6 +1,6 @@
 // Browser benchmarks and pixel comparisons, excluded from the game server.
 // Examples: npm run bench, npm run test:visibility, node perf.cjs scenes=gear,team,hunt
-const {chromium}=require('playwright'),fs=require('fs'),path=require('path');
+const {launch,testPage}=require('./test-browser.cjs'),fs=require('fs'),path=require('path');
 const args=process.argv.slice(2),has=x=>args.includes(x),opt=(key,fallback)=>args.find(s=>s.startsWith(key+'='))?.split('=')[1]||fallback;
 const name=opt('id','scenes');
 if(!/^[a-z0-9_-]+$/i.test(name))throw Error('Use a simple filename for id');
@@ -8,14 +8,14 @@ const width=+opt('w',1920),height=+opt('h',1080),duration=+opt('ms',2800),warmup
 const url=opt('site','http://127.0.0.1:18628');
 if(!args.some(s=>s.startsWith('site='))){process.env.PORT='18628';require('./server.cjs')}
 (async()=>{
- const options=['--disable-background-networking','--enable-gpu'];
+ const options=[];
  if(has('--direct'))options.push('--no-proxy-server');
  if(has('swift'))options.push('--enable-unsafe-swiftshader','--use-angle=swiftshader');
  if(has('d3d'))options.push('--use-angle=d3d11');
  if(has('low'))options.push('--force_low_power_gpu');
- const browser=await chromium.launch({channel:'msedge',headless:true,args:options});
+ const browser=await launch(options);
  try{
-  const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
+  const page=await testPage(browser,{viewport:{width,height}});
   let error=false;
   page.on('pageerror',err=>{error=true;console.error(String(err).slice(-2000))});
   page.on('console',m=>{if(['error','warning'].includes(m.type())){if(m.type()==='error')error=true;console.error(m.text().slice(-1200))}});

@@ -1,13 +1,13 @@
-const {chromium}=require('playwright'), assert=require('assert'), path=require('path');
+const {launch,testContext}=require('./test-browser.cjs'), assert=require('assert'), path=require('path');
 const remote=process.argv.find(v=>/^https?:/.test(v)),relay=process.argv.includes('--relay');
 const url=remote||'http://127.0.0.1:18787';
 if(!remote){process.env.PORT='18787';require('./server.cjs')}
 const errors=[];
 (async()=>{
- const browser=await chromium.launch({channel:'msedge',headless:true,args:[...(process.argv.includes('--direct')?['--no-proxy-server']:[]),'--disable-background-networking','--enable-gpu','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
+ const browser=await launch([...(process.argv.includes('--direct')?['--no-proxy-server']:[]),'--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']);
  try{
   const netOnly=process.argv.includes('net');
-  const context=await browser.newContext({viewport:{width:1080,height:710},deviceScaleFactor:netOnly?.32:.6});
+  const context=await testContext(browser,{deviceScaleFactor:netOnly?.25:.6});
   async function client(name){
    const p=await context.newPage();
    p.on('requestfailed',r=>console.log('network failure',r.url(),r.failure()?.errorText));

@@ -1,10 +1,10 @@
 // End-to-end controls and movement. Clock is stepped only to avoid timing differences
 // on software graphics. Test observation never changes scene or player state.
-const {chromium}=require('playwright'),assert=require('node:assert/strict'),path=require('path');
+const {launch,testPage}=require('./test-browser.cjs'),assert=require('node:assert/strict'),path=require('path');
 process.env.PORT='18622';require('./server.cjs');
 (async()=>{
- const browser=await chromium.launch({channel:'msedge',headless:true,args:['--disable-background-networking','--enable-gpu']});
- const p=await browser.newPage({viewport:{width:1366,height:768}});
+ const browser=await launch();
+ const p=await testPage(browser);
  p.setDefaultTimeout(7500);
  const errors=[];
  p.on('pageerror',e=>{errors.push(e.message);console.log(e.stack)});
@@ -61,6 +61,10 @@ process.env.PORT='18622';require('./server.cjs');
  await p.goto('http://127.0.0.1:18622/');
  await pic('menu');
  await p.click('#solo');await locked();await pic('yard');
+ assert.deepEqual(await p.evaluate(()=>{
+  const native=Object.getOwnPropertyDescriptor(Document.prototype,'pointerLockElement').get;
+  return [innerWidth,innerHeight,document.pointerLockElement?.id,native.call(document)===null];
+ }),[1920,1080,'view',true],'test input must not lock the desktop cursor');
  assert.equal((await state()).open,'');assert((await state()).me.slots.every(n=>n<0));
  await p.keyboard.down('w');
  const {start,walked,swept,fast}=await p.evaluate(()=>{
@@ -96,7 +100,7 @@ process.env.PORT='18622';require('./server.cjs');
  await p.mouse.move(653,380);
  const delta=(await state()).me.yaw-yaw;
  assert(Math.abs(delta+13*.0021)<1e-6,'mouse lost or double-counted');
- console.log('Recenter rejection, fast sweep and native mouse OK');
+ console.log('Desktop cursor free, recenter rejection, fast sweep and mouse delta OK');
  await press('Escape');await p.waitForSelector('[data-do="controls"]');
  await pic('settings');
  await p.click('[data-bind=lamp]');await press('f');

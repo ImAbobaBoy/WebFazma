@@ -1,13 +1,13 @@
 // Two browsers exchange real game packets on the local relay. Delay and
 // re-order snapshots and input artificially, without changing game state.
-const {chromium}=require('playwright'),assert=require('node:assert/strict');
+const {launch,testPage}=require('./test-browser.cjs'),assert=require('node:assert/strict');
 process.env.PORT='18631';require('./server.cjs');
 (async()=>{
- const browser=await chromium.launch({channel:'msedge',headless:true,args:['--disable-background-networking','--enable-gpu']});
+ const browser=await launch();
  const errors=[];
  try{
   async function client(){
-   const page=await browser.newPage({viewport:{width:720,height:460},deviceScaleFactor:.55});
+   const page=await testPage(browser,{deviceScaleFactor:.35});
    page.on('pageerror',e=>errors.push(e.message));
    page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
    await page.route('**/app.mjs',async route=>{

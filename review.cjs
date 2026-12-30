@@ -1,9 +1,9 @@
 // Local visual fixtures, never served to players.
-const {chromium}=require('playwright'),path=require('path');
+const {launch,testPage}=require('./test-browser.cjs'),path=require('path');
 process.env.PORT='18624';require('./server.cjs');
 (async()=>{
- const browser=await chromium.launch({channel:'msedge',headless:true,args:['--disable-background-networking','--enable-gpu']});
- const p=await browser.newPage({viewport:{width:1160,height:752},deviceScaleFactor:.85});
+ const browser=await launch();
+ const p=await testPage(browser);
  let errors=0;
  p.on('pageerror',e=>{errors++;console.log(e.message)});
  p.on('console',m=>{if(m.type()==='error'){errors++;console.log(m.text().slice(-1100))}});

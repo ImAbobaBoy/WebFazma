@@ -1,13 +1,13 @@
 // Exercise the real WebGL meter with known world events. Sensor values are
 // obtained through the game's field/visibility logic, never set on a shader.
-const {chromium}=require('playwright'),assert=require('node:assert/strict'),path=require('node:path');
+const {launch,testPage}=require('./test-browser.cjs'),assert=require('node:assert/strict'),path=require('node:path');
 const address=process.argv.find(v=>/^https?:/.test(v));
 if(!address){process.env.PORT='18647';require('./server.cjs')}
 const site=address||'http://127.0.0.1:18647';
 (async()=>{
- const browser=await chromium.launch({channel:'msedge',headless:true,args:['--disable-background-networking','--enable-gpu',...(process.argv.includes('--direct')?['--no-proxy-server']:[])]});
+ const browser=await launch(process.argv.includes('--direct')?['--no-proxy-server']:[]);
  try{
-  const p=await browser.newPage({viewport:{width:1440,height:900}}),errors=[];
+  const p=await testPage(browser),errors=[];
   p.on('pageerror',e=>errors.push(String(e)));
   p.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
   const response=await p.request.get(site+'/assets/emf-05.glb');
