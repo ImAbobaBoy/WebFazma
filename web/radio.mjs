@@ -1,4 +1,5 @@
 import {clamp,dist,acoustic} from './logic.mjs';
+const reach={clink:6,hinge:6.5,glass:7,pencil:4.5,click:4.5,scratch:5,breath:5.4,sing:7};
 export class Radio{
  volume(prefs){
   this.prefs=prefs;
@@ -55,9 +56,17 @@ export class Radio{
  play(e,me,state){
   if(!this.ctx||!me)return;
   let dx=e.x-me.x,dz=e.z-me.z,d=dist(e,me),pan=(dx*Math.cos(me.yaw)-dz*Math.sin(me.yaw))/Math.max(1,d);
-  let wall=state&&e.who!==me.id?acoustic(state,me,e):1;
+  let wall=state&&(e.who==null||e.who!==me.id)?acoustic(state,me,e):1;
   if(e.k==='slam'||e.k==='unlatch'){wall=Math.max(.56,wall);d=Math.min(d,6.1)}
-  const hit=(f,time,len,v,cut=1200,drop=0)=>this.source(f,time,len,v*Math.sqrt(wall)*Math.min(1,2.7/(d+.6)),pan,false,cut*(.29+.71*wall),drop);
+  const radius=reach[e.k];
+  let gain=Math.sqrt(wall)*Math.min(1,2.7/(d+.6));
+  if(radius){
+   const range=radius*(.54+.46*wall);
+   if(d>=range)return;
+   gain=wall*(1-(d/range)**2)**2/(1+.14*d*d);
+   if(gain<.006)return;
+  }
+  const hit=(f,time,len,v,cut=1200,drop=0)=>this.source(f,time,len,v*gain,pan,false,cut*(.29+.71*wall),drop);
   switch(e.k){
    case 'glass':for(const n of [0,.16]){hit(1250,n,.43,.22,2400);hit(923,n,.21,.25);hit(0,n,.09,.43,2900)}break;
    case 'clink':for(const n of [0,.128,.2]){hit(465,n,.39,.37);hit(1030,n,.12,.17);hit(0,n,.145,.49,1877)}break;

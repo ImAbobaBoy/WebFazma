@@ -805,7 +805,7 @@ export class World{
   this.bob=(this.bob||0)+((p.walk?1:0)-(this.bob||0))*(1-Math.exp(-dt*16));
   cam.position.set(p.x,feed?1.02:this.height+this.bob*.022*Math.sin(t*11),p.z);
   cam.rotation.set(p.pitch,p.yaw,0,'YXZ');cam.getWorldDirection(u.look.value);
-  const spirit=s.ghost||s.manifest;
+  const spirit=s.ghost;
   const flicker=interference(s,p);
   u.torch.value=p.dead?.48:p.lamp&&!flicker?1:0;u.uv.value=p.tool===1&&powered(s,p)&&!flicker?1:0;u.night.value=night?1:0;
   this.rain.position.y=-(t*5.7)%3.4;
@@ -857,10 +857,10 @@ export class World{
    const previous=m.visible;
    m.visible=!!spirit&&i===s.look;
    if(!m.visible)continue;
-   const age=s.ghost?s.t-s.hunt.start-grace:2.65-(s.manifest.end-s.t);
-   const duration=s.ghost?s.hunt.end-s.t:s.manifest.end-s.t;
+   const age=s.t-s.hunt.start-grace;
+   const duration=s.hunt.end-s.t;
    const phase=.5+.5*Math.sin(age*7.7+Math.sin(age*3.23));
-   const pulse=s.ghost?.2+.8*phase*phase*(3-2*phase):.89;
+   const pulse=.2+.8*phase*phase*(3-2*phase);
    const opacity=clamp(Math.min(age/.31,duration/.34),0,1)*pulse;
    const motion=m.userData;
    if(!previous||dist(m.position,spirit)>1.25){
@@ -871,7 +871,7 @@ export class World{
    motion.stride+=length*5.7;
    motion.swing+=(clamp(length/(dt*1.35||1),0,1)-motion.swing)*(1-Math.exp(-dt*10));
    m.position.set(m.position.x+dx,.012*Math.sin(age*3)+.033*Math.abs(Math.sin(motion.stride))*motion.swing,m.position.z+dz);
-   const to=s.ghost&&Number.isFinite(spirit.yaw)?spirit.yaw:Math.atan2(p.x-spirit.x,p.z-spirit.z);
+   const to=spirit.yaw;
    m.rotation.y=previous?m.rotation.y+norm(to,m.rotation.y)*(1-Math.exp(-dt*11)):to;
    m.rotation.z=.044+.032*Math.sin(age*3.6);
    motion.legs.forEach((leg,j)=>{

@@ -124,7 +124,12 @@ function waypoint(a,b,s){
   const ray={x:a.x,z:a.z,dx:q.x-a.x,dz:q.z-a.z};
   for(const l of lines){
    if(through(a,q,l))return false;
-   if(lineDist(a,l)>.18&&(lineDist(q,l)<.18||lineDist(l,ray)<.18||lineDist(along(l,1),ray)<.18))return false;
+   const gap=lineDist(a,l);
+   // A swinging door can catch the ghost within its clearance. Start by
+   // stepping away from the leaf, not by walking parallel into the hinge.
+   if(gap<=.18){
+    if(lineDist(along(ray,.01),l)<=gap)return false;
+   }else if(lineDist(q,l)<.18||lineDist(l,ray)<.18||lineDist(along(l,1),ray)<.18)return false;
   }
   return true;
  };
@@ -175,7 +180,7 @@ export function createGame(list,type=choose([0,1,2,3,4]),home=choose(homes)){
   }
  }
  const s={t:0,players,lights:Array(rooms.length).fill(false),power:false,marks:[],items,table,events:[],hunt:null,manifest:null,ghost:null,look:choose([0,1,2]),done:null,temps:rooms.map(()=>10+Math.random()*4),entered:false,doors:doors.map((_,i)=>({at:i===0?1:0,to:i===0?1:0})),cabinets:lockers.map(()=>({at:0,open:false})),clutter};
- return {s,type,home,e:kinds[type].e,ambient:s.temps.slice(),g:{...spawns[home],yaw:0},target:spawns[home],linger:12,action:4,pulse:16,swap:115,attempt:5,blocked:0,blind:0,seen:0,seq:0,focus:choose(Object.keys(players)),last:null,pathAt:0,noise:[],huntCount:0};
+ return {s,type,home,e:kinds[type].e,ambient:s.temps.slice(),g:{...spawns[home],yaw:0},target:spawns[home],cupRest:[],throwAt:0,excursion:Infinity,linger:12,action:4,pulse:16,swap:115,attempt:5,blocked:0,blind:0,seen:0,seq:0,focus:choose(Object.keys(players)),last:null,pathAt:0,noise:[],huntCount:0};
 }
 // Failures are driven by world time, so camera feeds and held devices agree across peers.
 export function interference(s,p){
@@ -434,36 +439,110 @@ function trace(game,pos,surface,index){
  s.marks.push({x:pos.x,z:pos.z,t:s.t,surface,index,emf:has(game,0)&&Math.random()<.43?5:surface==='cup'?3:2,uv:has(game,1)&&['door','glass'].includes(surface)});
 }
 function chooseWork(game,alive){
- const {s,g,type,home}=game;
- const i=room(g);if(!doors[i])return;
- const people=alive.filter(p=>room(p)===i);
- if(type===1&&people.length&&Math.random()<.52)return;
+ const {s,g,type}=game,i=room(g),t=s.t;
+ if(type===1&&alive.some(p=>room(p)===i)&&Math.random()<.52)return false;
  const candidates=[];
- function offer(k,n,pos,w){
-  if(dist(pos,g)>(k==='write'?2.35:3.3)||!sees(g,pos,false,s,k==='door'?i:-1))return;
-  const recent=game.work===k?.22:1;
-  candidates.push({k,n,pos,weight:w*recent/(.5+dist(g,pos))});
+ function offer(k,n,pos,w,reach){
+  const d=dist(g,pos);
+  if(w<=0||d>reach||!sees(g,pos,false,s,k==='door'?n:-1))return;
+  candidates.push({k,n,pos,weight:w*(game.work===k?.34:1)/(.75+d)});
  }
- offer('door',i,along(leaf(i,s.doors[i].at),.76),4);
- offer('glass',i,windows[i],4);
- if(s.lights[i]&&s.power)offer('switch',i,switches[i],type===4?12:3);
- s.clutter.forEach((o,j)=>{if(room(o)===i&&!o.flight)offer('cup',j,o,type===2?3:.8)});
- for(const o of s.items)if(o.state==='floor'&&o.setup&&o.gear===5&&!o.written&&room(o)===i&&has(game,5))offer('write',o.id,o,Math.min(15,Math.max(0,(s.t-o.at-5)/2.8)));
- if(!candidates.some(c=>c.weight>0))return;
- let v=Math.random()*candidates.reduce((t,c)=>t+c.weight,0);
+ // A handle can also be reached from the corridor, from either side.
+ s.doors.forEach((d,j)=>{
+  if(d.at===d.to)offer('door',j,along(leaf(j,d.at),.76),3,1.55);
+ });
+ if(windows[i])offer('glass',i,windows[i],3,1.65);
+ if(s.lights[i]&&s.power)offer('switch',i,switches[i],type===4?8:3,1.45);
+ if(t>=game.throwAt){
+  // One choice per group, independent of how many cups are on the desk.
+  const local=[],remote=[];
+  s.clutter.forEach((o,j)=>{
+   if(o.flight||game.cupRest[j]>t)return;
+   if(room(o)===i&&dist(o,g)<=1.4&&sees(g,o,false,s))local.push(j);
+   else if(type===2)remote.push(j);
+  });
+  const pool=type===2&&remote.length&&(!local.length||Math.random()<.38)?remote:local;
+  if(pool.length){
+   const n=choose(pool);
+   candidates.push({k:'cup',n,pos:s.clutter[n],weight:type===2?1.3:.85});
+  }
+ }
+ for(const o of s.items)if(o.state==='floor'&&o.setup&&o.gear===5&&!o.written&&room(o)===i&&has(game,5))
+  offer('write',o.id,o,Math.min(12,(t-o.at-5)/2.8),1.85);
+ if(!candidates.length)return false;
+ let v=Math.random()*candidates.reduce((sum,c)=>sum+c.weight,0);
  const {k,n,pos}=candidates.find(c=>(v-=c.weight)<=0)||candidates.at(-1);
  game.work=k;
  if(k==='cup'){
-  throwCup(game,n,true);
-  if(type===2&&Math.random()<.63)for(const obj of candidates)if(obj.k==='cup'&&obj.n!==n)throwCup(game,obj.n,true);
+  const toss=j=>{throwCup(game,j,true);game.cupRest[j]=t+90};
+  toss(n);
+  game.throwAt=t+(type===2?26:44)+Math.random()*26;
+  if(type===2&&Math.random()<.28){
+   const extra=s.clutter.findIndex((o,j)=>!o.flight&&!(game.cupRest[j]>t)&&dist(o,pos)<1.6&&sees(pos,o,false,s));
+   if(extra>=0)toss(extra);
+  }
  }else{
-  if(k==='door')toggle(game,i,s.doors[i].at>.5?0:1);
+  if(k==='door')toggle(game,n,s.doors[n].at>.5?0:1);
   if(k==='glass')emit(game,'glass',pos);
-  if(k==='write'){pos.written=true;pos.writtenAt=s.t;emit(game,'pencil',pos)}
+  if(k==='write'){pos.written=true;pos.writtenAt=t;emit(game,'pencil',pos)}
   if(k==='switch'){s.lights[i]=false;emit(game,'click',pos)}
   trace(game,pos,k,n);
  }
  if(type===0&&Math.random()<.25)emit(game,'sing',g);
+ return true;
+}
+
+function wander(game){
+ const {s,g,type,home}=game,t=s.t;
+ if(t>game.swap){
+  game.swap=t+145;
+  if(Math.random()<.17){game.home=choose(homes.filter(i=>i!==home));game.visit=null;game.linger=0}
+ }
+ if(t>game.linger){
+  const base=game.home,here=room(g);
+  if(game.visit&&t>=game.visit.until)game.visit=null;
+  if(here===base&&!game.visit&&t>=game.excursion){
+   const near=homes.filter(n=>n!==base).sort((a,b)=>dist(doors[base],doors[a])-dist(doors[base],doors[b]));
+   const index=choose(near.slice(0,type===3?5:3));
+   game.visit={index,until:t+24+Math.random()*9};
+   game.excursion=t+(type===3?53:70)+Math.random()*32;
+  }
+  const i=game.visit?.index??base;
+  // Each excursion has a hard end. Keep steering back until actually home.
+  const anchors=[spawns[i],windows[i],doors[i],choose(s.clutter.filter(o=>!o.flight&&room(o)===i))];
+  const anchor=choose(anchors.filter(Boolean));
+  game.target=spawns[i];
+  for(let n=0;n<18;n++){
+   const q={x:anchor.x+(Math.random()-.5)*3,z:anchor.z+(Math.random()-.5)*3};
+   if(room(q)===i&&dist(q,g)>1.05&&clear(q.x,q.z,true,.28,s)){game.target=q;break}
+  }
+  game.pathAt=0;
+  game.linger=t+Math.min(15,dist(g,game.target)/(type===3?1.59:.94))+1.6+Math.random()*3.8;
+  if(game.visit)game.linger=Math.min(game.linger,game.visit.until);
+ }
+ const call=game.noise.findLast(n=>n.power>=7&&inside(n)&&(room(n)===room(g)||
+  type===0&&n.who===game.focus&&(n.reason==='голос'||n.reason==='рацию')&&dist(g,n)<14*acoustic(s,g,n)));
+ if(call&&!(game.respond>t)&&(game.visit||room(g)===game.home)){
+  game.respond=t+14;game.target={x:call.x,z:call.z};game.pathAt=0;
+  game.linger=Math.min(t+5,game.visit?.until??Infinity);
+ }
+}
+
+function projection(game,moved){
+ const {s,g}=game,t=s.t;
+ s.dots=null;
+ const beam=has(game,6)&&!s.hunt&&s.items.find(o=>o.gear===6&&o.state==='floor'&&o.setup&&o.on&&
+  dist(g,o)<2.23&&sees(o,g,false,s));
+ if(!beam){game.inBeam=false;game.showDots=0;return}
+ if(!moved)return;
+ // One roll on crossing the illuminated area, regardless of tick frequency
+ // or overlapping projectors. No stationary figure and no synthetic path.
+ if(!game.inBeam&&!(game.nextDots>t)&&Math.random()<.58){
+  game.showDots=t+1.94;
+  game.nextDots=t+18+Math.random()*18;
+ }
+ game.inBeam=true;
+ if(game.showDots>t&&!interference(s,beam))s.dots={...g,until:game.showDots};
 }
 export function protectedAt(s,centre,point){
  return dist(centre,point)<=protection&&sees(centre,point,false,s);
@@ -498,7 +577,9 @@ function attempt(game,alive){
 function endHunt(game,hit=null){
  const {s,home}=game;
  if(hit)hit.cause=game.cause||'Близкий контакт';
- s.hunt=null;s.lights.fill(false);game.blocked=Math.max(game.blocked,s.t+25);game.g={...spawns[home],yaw:0};game.target=spawns[home];game.linger=s.t+6;game.pathAt=0;emit(game,'unlatch',{x:0,z:5});
+ s.hunt=null;s.lights.fill(false);game.blocked=Math.max(game.blocked,s.t+25);
+ game.visit=null;game.excursion=s.t+42;game.target=spawns[home];game.linger=0;
+ game.action=s.t+12;game.pathAt=0;emit(game,'unlatch',{x:0,z:5});
 }
 function travel(game,target,speed,dt){
  const {s,g}=game;
@@ -614,7 +695,9 @@ export function tick(game,dt){
  }
  if(!s.entered){
   if(!alive.some(inside))return;
-  s.entered=true;game.begin=t;game.action=t+3;game.pulse=t+22;game.swap=t+150;game.linger=t+16;game.orbAt=t+9;
+  s.entered=true;game.begin=t;game.action=t+14+Math.random()*12;game.pulse=t+28;game.swap=t+150;
+  game.linger=t+1+Math.random()*2;game.excursion=t+31+Math.random()*21;
+  game.throwAt=t+25+Math.random()*18;game.orbAt=t+15+Math.random()*12;
  }
  const where=room(g);
  s.trail??={};
@@ -632,28 +715,14 @@ export function tick(game,dt){
   return v+clamp(goal-v,-dt*.105,dt*warming);
  });
  if(s.manifest?.end<t)s.manifest=null;
+ const x=g.x,z=g.z;
  if(s.hunt)chase(game,alive,dt);
  else{
-  if(t>game.swap){game.swap=t+145;if(Math.random()<.17){game.home=choose(homes);game.target=spawns[game.home];game.linger=t+16}}
-  if(t>game.linger){
-   const away=room(g)===game.home&&Math.random()<(type===3?.54:.27);
-   const home=spawns[game.home];
-   const dest=away?choose(spawns.filter(q=>q!==home&&dist(home,q)<(type===3?16:10))):home;
-   const index=spawns.indexOf(dest);
-   // Patrol work surfaces and windows, including the far ends of the industrial halls.
-   let anchor=choose([dest,dest,windows[index],doors[index],...s.clutter.filter(o=>room(o)===index)]);
-   game.target=dest;
-   for(let j=0;j<12;j++){
-    const q={x:anchor.x+(Math.random()-.5)*3.9,z:anchor.z+(Math.random()-.5)*3.9};
-    if(room(q)===index&&clear(q.x,q.z,true,.34,s)){game.target=q;break}
-   }
-   game.linger=t+(away?9:13)+Math.random()*7;
-  }
-  const call=game.noise.findLast(n=>n.power>=7&&inside(n)&&(room(n)===room(g)||
-   type===0&&n.who===game.focus&&(n.reason==='голос'||n.reason==='рацию')&&dist(g,n)<14*acoustic(s,g,n)));
-  if(call&&!(game.respond>t)){game.respond=t+9;game.target={x:call.x,z:call.z};game.linger=t+5;game.action=Math.min(game.action,t+1.6)}
+  wander(game);
   travel(game,game.target,type===3?1.59:.94,dt);
-  if(t>game.action){chooseWork(game,alive);game.action=t+6+Math.random()*(type===2?6:11)}
+  if(t>game.action){
+   game.action=t+(chooseWork(game,alive)?13+Math.random()*14:2+Math.random()*3);
+  }
   if(t>game.pulse){
    game.pulse=t+21+Math.random()*24;
    if(alive.some(p=>inside(p)&&dist(p,g)<5.4&&sees(p,g,false,s))){
@@ -674,11 +743,7 @@ export function tick(game,dt){
   if(has(game,3)&&room(g)===game.home&&!s.hunt)s.orb={x:g.x,z:g.z,y:1.04+Math.random()*.93,at:t};
  }
  if(s.orb&&(t-s.orb.at>3.2||s.hunt))s.orb=null;
- const proj=s.items.find(o=>o.state==='floor'&&o.setup&&o.gear===6&&o.on&&dist(g,o)<2.23&&room(g)===room(o)&&sees(o,g,false,s));
- if(proj&&has(game,6)&&!s.hunt&&!s.manifest&&!(game.nextDots>t)&&dist(game.target,g)>.29){
-  game.nextDots=t+14+Math.random()*11;game.showDots=t+1.94;
- }
- s.dots=proj&&game.showDots>t&&!s.hunt?{...g,until:game.showDots}:null;
+ projection(game,x!==g.x||z!==g.z);
  s.ghost=s.hunt&&t>=s.hunt.start+grace?{...g}:null;
  if(!alive.some(p=>!p.dead))finish(game);
 }

@@ -6,7 +6,7 @@
   },
   "scripts": {
     "start": "node server.cjs",
-    "test": "node test.mjs && node route-test.mjs",
+    "test": "node test.mjs && node route-test.mjs && node roam-test.mjs",
     "test:browser": "node smoke.cjs",
     "test:visibility": "node perf.cjs visibility w=640 h=360 id=visibility",
     "bench": "node perf.cjs full id=game"
