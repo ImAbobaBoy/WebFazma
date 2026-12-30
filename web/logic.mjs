@@ -468,6 +468,18 @@ function chooseWork(game,alive){
 export function protectedAt(s,centre,point){
  return dist(centre,point)<=protection&&sees(centre,point,false,s);
 }
+function preventHunt(game,alive){
+ const {s,g}=game;
+ // A passive crucifix works wherever it lands. Prioritize a placed one
+ // over a teammate's held one and consume exactly one charge per attempt.
+ function burn(o,source){
+  if(o?.gear!==7||o.charges<=0||!inside(source)||!protectedAt(s,source,g))return false;
+  o.charges--;game.blocked=s.t+25;emit(game,'burn',source);
+  return true;
+ }
+ return s.items.some(o=>o.state==='floor'&&!o.flight&&burn(o,o))||
+  alive.some(p=>burn(hand(s,p),p));
+}
 function attempt(game,alive){
  const {s,g,type}=game,t=s.t;
  if(t<game.blocked||!alive.some(inside))return;
@@ -475,8 +487,7 @@ function attempt(game,alive){
  const near=alive.some(p=>lockerOf(s,p)<0&&room(p)===room(g)&&sees(g,p,p.crouch,s));
  const threshold=[50,40,50,50,70][type];
  if(avg>threshold||type===1&&near||Math.random()>.48)return;
- let cross=s.items.find(o=>o.state==='floor'&&o.setup&&o.gear===7&&o.charges>0&&protectedAt(s,o,g));
- if(cross){cross.charges--;game.blocked=t+25;emit(game,'burn',cross);return}
+ if(preventHunt(game,alive))return;
  game.huntCount++;game.cause='';game.chased='';
  for(const p of alive)if(inside(p)&&p.z>4.81)p.z=4.81;
  s.hunt={start:t,end:t+grace+pursuit,origin:{x:g.x,z:g.z}};game.last=null;game.seen=0;s.manifest=null;game.pathAt=0;emit(game,'slam',{x:0,z:5});
@@ -611,10 +622,14 @@ export function tick(game,dt){
   const c=s.trail[where]??={x:g.x,z:g.z};
   c.x+=(g.x-c.x)*dt*.12;c.z+=(g.z-c.z)*dt*.12;
  }
+ // Roaming can leave a slight chill. When home changes, let the old room
+ // warm back up before the new one can dip below the roaming range.
+ const mild=9.5,relocating=s.temps.some((v,i)=>i!==game.home&&v<mild);
  s.temps=s.temps.map((v,i)=>{
-  const present=i===where&&!s.hunt;
-  const goal=present?(i===game.home?(has(game,2)?-4:2.4):5.5):(game.ambient[i]+(s.power?4:0));
-  return v+clamp(goal-v,-dt*.105,dt*(i===game.home?.018:.065));
+  const home=i===game.home,present=i===where&&!s.hunt;
+  const goal=present?(home&&!relocating?(has(game,2)?-4:2.4):mild):game.ambient[i]+(s.power?4:0);
+  const warming=home?.018:v<mild?.65:.065;
+  return v+clamp(goal-v,-dt*.105,dt*warming);
  });
  if(s.manifest?.end<t)s.manifest=null;
  if(s.hunt)chase(game,alive,dt);

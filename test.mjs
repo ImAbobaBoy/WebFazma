@@ -113,6 +113,53 @@ console.log('40 room and evidence combinations');
 }
 console.log('departure, door collision, sound, EMF, pickup, charges and consumables');
 {
+ // Keep a ghost far from its home long enough for the old cooling model
+ // to create a second cold room, then move the home itself.
+ const g=createGame(list,3,0),s=g.s,p=s.players.a;
+ Object.assign(p,spawns[0]);tick(g,.05);
+ g.action=g.swap=g.linger=g.attempt=g.pulse=Infinity;
+ s.temps[0]=-3;s.temps[7]=10;
+ g.target=spawns[7];Object.assign(g.g,g.target);
+ advance(g,30);
+ assert(s.temps[7]>=9.5,'secondary cold room '+s.temps[7]);
+ assert(s.temps[0]<0);
+ g.home=7;
+ for(let i=0;i<3200;i++){
+  tick(g,.05);
+  assert(s.temps.filter(v=>v<9.5).length<=1,'two cold rooms after relocation');
+ }
+ assert(s.temps[0]>=9.5&&s.temps[7]<0);
+}
+{
+ // Test the same hunt roll across storage, flight, hand and floor states.
+ const random=Math.random;
+ try{
+  for(const mode of ['held','dropped','pocket','air','far','wall']){
+   Math.random=random;
+   const g=createGame(list,0,0),s=g.s,p=s.players.a,o=s.items[7];
+   take(g,7);Object.assign(p,spawns[0],{san:0,yaw:0,pitch:-1.25});
+   tick(g,.05);g.linger=Infinity;
+   if(mode==='pocket')action(g,'slot',1);
+   if(mode==='dropped'||mode==='air')action(g,'drop');
+   if(mode==='far')Object.assign(p,spawns[7]);
+   if(mode==='wall'){
+    Object.assign(p,{x:-.98,z:1});Object.assign(g.g,{x:-1.75,z:1});g.target={...g.g};
+   }
+   if(mode!=='air')advance(g,.5);
+   Math.random=()=>.1;
+   g.attempt=0;tick(g,.05);
+   const protectedNow=mode==='held'||mode==='dropped';
+   assert.equal(!!s.hunt,!protectedNow,mode);
+   assert.equal(o.charges,protectedNow?1:2,mode);
+   if(protectedNow){
+    const burn=s.events.find(e=>e.k==='burn'),source=mode==='held'?p:o;
+    assert.equal(burn.x,source.x);assert.equal(burn.z,source.z);
+    g.attempt=0;tick(g,.05);assert.equal(o.charges,1);
+   }
+  }
+ }finally{Math.random=random}
+}
+{
  const g=createGame(list,0,0),s=g.s,p=s.players.a,cross=s.items[7];
  take(g,7);action(g,'slot',0);
  Object.assign(p,spawns[0],{san:0});action(g,'place');
