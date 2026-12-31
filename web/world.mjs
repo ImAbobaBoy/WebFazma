@@ -2,6 +2,7 @@ import * as T from './vendor/three.js';
 import {size,charts} from './charts.mjs';
 import {elevations,rails} from './linings.mjs';
 import {dims,rects} from './wall-charts.mjs';
+import {overhead} from './overhead.mjs';
 import {grounds,deckHalf} from './station.mjs';
 import {detailStation,makeGear} from './models.mjs';
 import {MeterKit} from './emf.mjs';
@@ -148,6 +149,9 @@ float zone(vec3 p){
 }
 uniform sampler2D grain;
 uniform sampler2D joinery;
+#ifdef RIG
+uniform sampler2D iron;
+#endif
 varying vec3 localPoint;
 #if defined(PAVING) || defined(LINING)
 varying vec2 chart;
@@ -187,9 +191,26 @@ void main(){
  #else
  float grit=texture2D(grain,pos.xz*1.94).r;
  paint*=1.+(grit-.5)*.084;
- if(mapped)n=normalize(vec3((micro.r-.502)*2.,1.,(micro.g-.502)*2.));
+ if(mapped)n=normalize(vec3((micro.r-.502)*2.,n.y,(micro.g-.502)*2.));
  #endif
  vec3 gloss=vec3(0.);
+ #elif defined(RIG)
+ // World-scale patina over turned and swept surfaces. Blend projections
+ // at grazing angles to keep elbows seamless.
+ vec3 v=dir/d,weight=n*n;
+ vec3 st=pos*.87;
+ vec3 pat=weight.x*texture2D(iron,st.zy).rgb+weight.y*texture2D(iron,st.xz).rgb+weight.z*texture2D(iron,st.xy).rgb;
+ float grit=pat.r;
+ vec3 paint=C*(.74+.52*grit);
+ float spec=.0;
+ if(mode<9.5){
+  paint=mix(paint,vec3(.255,.109,.051),pat.g*(mode<8.5?.94:.47));
+  paint=mix(paint,vec3(.54,.51,.43),pat.b*.85);
+  spec=(mode<8.5?.125:.27)*(1.-pat.g*.7);
+ }else if(mode<10.5){
+  paint*=.56+.84*texture2D(joinery,vec2(pos.x+pos.y,pos.z)*.65).r;
+ }else spec=.09;
+ vec3 glint=vec3(0.);
  #else
  vec2 tc=abs(n.y)>.55?pos.xz:(abs(n.x)>.55?pos.zy:pos.xy);
  float grit=texture2D(grain,tc*.27).r;
@@ -231,7 +252,18 @@ void main(){
     if(idx==6)at.x+=sign(pos.x-4.35)*.96;
     float shade=occlusion(pos+n*.027,at,idx);
     vec3 hue=(idx==1||idx==5||idx==9)?vec3(.67,.89,.98):(idx==4||idx==2)?vec3(1.,.61,.3):vec3(1.,.81,.59);
+    #ifdef SOFFIT
+    // Opaque shades direct the lamp downwards. Only bounced light reaches
+    // the ceiling, with contact shade from the baked service geometry.
+    lum+=light(pos,n,at,hue,1.56)*shade;
+    #elif defined(RIG)
+    vec3 l=at-pos;
+    float falloff=1./(1.+dot(l,l));
+    lum+=light(pos,n,at,hue,2.1)*shade;
+    glint+=hue*spec*shade*falloff*pow(max(0.,dot(n,normalize(normalize(l)-v))),28.)*2.;
+    #else
     lum+=light(pos,n,at,hue,5.25)*shade;
+    #endif
     #if defined(PAVING) || defined(LINING)
     gloss+=hue*shade*sheen(n,v,normalize(at-pos),rough)*1.48;
     #endif
@@ -258,6 +290,20 @@ void main(){
  // Roll off bright ceramic highlights without flattening the dark parts.
  vec3 excess=max(col-.68,0.);
  col=min(col,vec3(.68))+excess/(1.+excess*3.125);
+ #elif defined(RIG)
+ float facing=max(0.,dot(n,-v));
+ col+=glint+spec*beam*pow(facing,22.)*(torch*vec3(1.,.92,.8)+uv*vec3(.32,.08,.72));
+ bool lit=outside||activeLight[max(idx,0)]>.5;
+ if(mode>11.5){
+  float fres=1.-facing;
+  vec3 gas=mode>12.5?vec3(.78,.952,1.08):vec3(1.19,.88,.51);
+  if(lit)col=gas*(1.09-.4*fres*fres+.07*grit);
+  else col=col*.56+vec3(.014,.019,.025)*fres;
+ }else{
+  if(mode>10.5&&lit)col+=vec3(.24,.205,.157)*(.18+.82*max(0.,-n.y));
+  vec3 excess=max(col-.66,0.);
+  col=min(col,vec3(.66))+excess/(1.+excess*2.94);
+ }
  #else
  if(mode>1.5&&mode<2.5)col=C;
  if(mode>5.5&&mode<6.5){
@@ -360,7 +406,6 @@ class Builder{
   return mesh(parent,geo,material);
  }
 }
-const lamps=rooms.flatMap(([x,z],i)=>(i===4?[-3,3]:i===6?[-.96,.96]:i===9?[-5,0,5]:[0]).map(offset=>({x:x+(i===4?0:offset),z:z+(i===4?offset:0),i})));
 // Each pair shares one UV layout. Keep the vertex colors as a fallback
 // until both maps are decoded, so a slow load doesn't change the normals.
 function atlasUniforms(lights,finish,relief){
@@ -408,10 +453,44 @@ function paving(parent,lights){
  ground.matrixAutoUpdate=false;
  return ground;
 }
+// Roof, services and lamps all share the station light state. The room
+// elevation is fixed at three metres; spans use the floor atlas coordinates.
+function ceilings(parent,lights){
+ const positions=[],uv=[],normals=[],tints=[],indices=[];
+ zones.forEach(([a,b,c,d],i)=>{
+  const [x,y,w,h]=charts[i],j=i*4;
+  for(const [u,v] of [[0,0],[1,0],[1,1],[0,1]]){
+   positions.push(u?c:a,3,v?d:b);
+   uv.push((x+w*u)/size,(y+h*v)/size);
+   normals.push(0,-1,0);tints.push(124,118,104);
+  }
+  indices.push(j,j+1,j+2,j,j+2,j+3);
+ });
+ const roof=new T.BufferGeometry();
+ roof.setIndex(indices);
+ roof.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+ roof.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+ roof.setAttribute('tint',new T.Uint8BufferAttribute(tints,3,true));
+ roof.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+ const uniforms=atlasUniforms(lights,'ceilings','ceilings-n');
+ const surface=mesh(parent,roof,new T.ShaderMaterial({defines:{PAVING:1,SOFFIT:1},uniforms,vertexShader:vert,fragmentShader:frag}));
+ surface.name='Ceilings';surface.matrixAutoUpdate=false;
+ const iron=new T.TextureLoader().load('./assets/iron.webp');
+ iron.wrapS=iron.wrapT=T.RepeatWrapping;
+ const material=new T.ShaderMaterial({defines:{RIG:1},uniforms:{...lights,iron:{value:iron}},vertexShader:vert,fragmentShader:frag});
+ return Array.from({length:yard+1},(_,i)=>{
+  const near=overhead(i),far=overhead(i,true);
+  const object=mesh(parent,near,material);
+  object.matrixAutoUpdate=false;
+  object.name='Overhead '+i;
+  object.renderOrder=-1;
+  return {near,far,object};
+ });
+}
 // The depth pre-pass already contains the wall cores. One additional draw
 // skins both sides, including the beam over each door. Coordinates on the
 // opposite side of any wall always belong to a different atlas chart.
-function lineStation(parent,lights,b,box,pipe){
+function lineStation(parent,lights,box){
  const positions=[],uv=[],normals=[],tints=[],indices=[];
  const timber=[0x563824,0x353c3a,0x432919,0x4b4534,0x273431,0x30473f,0x3e3530,0x533728,0x244640,0x2a403b,0x2a3336,0x433831];
  for(const [j,{horizontal:hor,i,start,end,sign,at,spans}] of elevations.entries()){
@@ -420,8 +499,6 @@ function lineStation(parent,lights,b,box,pipe){
   const exterior=i===11,front=exterior&&at===5,off=front?.204:.089;
   const point=(s,y,r)=>hor?[s,y,at+sign*r]:[at+sign*r,y,s];
   const trim=(s,y,r,length,height,depth,c)=>box(...point(s,y,r),hor?length:depth,height,hor?depth:length,c,3);
-  const post=(s,y,r,radius,height,c)=>b.add(pipe,...point(s,y,r),radius,height,radius,c,3);
-  const tube=(s,y,r,length,radius,c)=>b.add(pipe,...point(s,y,r),radius,length,radius,c,3,hor?0:PI/2,0,hor?PI/2:0);
   const rail=rails[i],wood=timber[i];
   for(const [a,d,low] of spans){
    const base=positions.length/3,mid=(a+d)*.5,len=d-a;
@@ -466,25 +543,6 @@ function lineStation(parent,lights,b,box,pipe){
     trim(mid,2.941,.108,len,.095,.073,wood);
     trim(mid,2.882,.099,len,.029,.043,wood+0x120f09);
     trim(mid,2.863,.091,len,.012,.023,wood);
-   }else{
-    // Service lines bridge door heads. Couplings sit on bracket plates.
-    const y=i===6?2.708:2.748,r=i===6?.049:.032;
-    tube(mid,y,.143,len,r,i===4?0x84472c:i===6?0x914033:0x5c635f);
-    tube(mid,y+.117,.125,len,.019,0x383c39);
-    for(let s=a+.31;s<d-.09;s+=1.46){
-     trim(s,y+.04,.099,.098,.26,.026,0x353a38);
-     tube(s,y,.143,.067,r+.011,0x343a39);
-     tube(s,y,.143,.04,r+.013,0x97866a);
-     tube(s,y+.117,.125,.043,.027,0x807460);
-    }
-    if(low||len<2.96||i===10)continue;
-    const s=a+.337;
-    post(s,1.395,.14,.026,2.705,0x565e58);
-    for(const k of [.31,1.22,2.35]){
-     trim(s,k,.104,.128,.071,.036,0x383a35);
-     post(s,k,.14,.034,.045,0x97866b);
-    }
-    post(s,y,.14,.061,.116,0x383c38);
    }
   }
  }
@@ -526,14 +584,8 @@ function landscape(parent,mat){
   if(Math.abs(x)<1.47||z<5.42)continue;
   for(let k=0;k<3;k++)box(x,.06,z,.032,rnd()*.43+.2,.016,0x47513a,0,.2,rnd()*3,rnd()*2-1);
  }
- // Ceiling joists.
- zones.forEach(([a,b,c,d],i)=>{
-  const w=c-a,h=d-b,x=(a+c)*.5,z=(b+d)*.5,boards=[0,2,3,8].includes(i);
-  box(x,3.085,z,w+.14,.17,h+.14,0x928875);
-  for(let n=a+.42;n<c;n+=1.55)box(n,2.966,z,.119,.162,h,boards?0x392d24:0x303b40,1);
- });
  for(const [x,z,w,d] of wall)box(x,1.5,z,w,3,d,0x857a63,3);
- lineStation(parent,mat.uniforms,b,box,pipe);
+ lineStation(parent,mat.uniforms,box);
  for(const [i,{x,z,nx,nz}] of doors.entries()){
   box(x,2.68,z,nx?.16:1.53,.81,nx?1.53:.16,0xa89b83);
   const casing=i>=4?0x394444:0x593e2c;
@@ -593,12 +645,12 @@ function landscape(parent,mat){
   for(let j=0;j<36;j++)box(q*3.25,4.215,5.86-j*.33,6.92,.045,.055,0x465259,0,0,0,-q*.308);
  }
  box(0,3,5.85,3.42,.15,1.8,0x354044,0,.07);
- cyl(0,2.849,5.8,.158,.155,0xffdb8d,2);
  for(let q of [-1,1])box(q*1.46,1.48,6.46,.126,2.96,.126,0x694939,1);
  // Signal mast, chimney and overhead wires.
  box(-4.84,4.36,1,.69,2.4,.74,0x5b3b2a);
  box(-4.84,5.61,1,.88,.19,.9,0x2e2f30);
- for(let q of [-1,1])box(3.4+q*.32,5.41,2,.054,7,.054,0x273137);
+ // Antenna legs start at the sloped roof, clear of the workshop below.
+ for(let q of [-1,1])box(3.4+q*.32,6.31,2,.054,5.20,.054,0x273137);
  for(let i=0;i<9;i++)box(3.4,4.2+i*.53,2,.82,.034,.04,0x282e32,0,0,0,i%2?.68:-.68);
  cyl(3.4,9.11,2,.032,2.3,0x303837);cyl(3.4,10.27,2,.084,.11,0xff4525,2);
  for(let q of [-1,1]){
@@ -650,10 +702,6 @@ function landscape(parent,mat){
   }
  }
  detailStation({parent,box,cyl,mesh,block,rect,basic,canvasMat,plaque:sign,rnd});
- for(const {x,z} of lamps){
-  cyl(x,2.716,z,.018,.51,0x1d2725);
-  cyl(x,2.49,z,.286,.1,0x2b383a);cyl(x,2.56,z,.143,.12,0x343f3e);
- }
  for(const {x:a,z:c,nz} of switches){
   box(a,1.39,c,nz?.15:.068,.2,nz?.07:.15,0xc2b48c);
   box(a,1.39,c,.089,.102,.09,0x32342d);
@@ -915,7 +963,7 @@ export class World{
   this.handle=fitting(-.776,1.56,4.15,.168,.069,.209,0xb04725);
   this.pilot=block(sc,-.901,1.769,4.15,.035,.045,.045,0xff4619);
   this.keys=switches.map(({x,z,nx,nz})=>fitting(x+.05*nx,1.39,z+.05*nz,nz?.078:.034,.086,nz?.033:.076,0xcebb95));
-  this.bulbs=lamps.map(({x,z})=>mesh(sc,new T.SphereGeometry(.091,8,8),basic(0x514632),x,2.417,z));
+  this.rigs=ceilings(sc,u);
   this.gate=fitting(0,1.09,5,1.784,2.28,.114,0x322b23);this.gate.visible=false;
   this.doors=doors.map((_,i)=>sc.getObjectByName('door'+i));
   this.doorUV=this.doors.map(door=>[-1,1].map(side=>rect(door,1.117,1.38,side*.064,.265,.33,printMat(),side<0?PI:0)));
@@ -977,7 +1025,15 @@ export class World{
   this.rain.visible=this.bench.root.visible=!!(mask&(1<<yard));
   for(const m of this.papers)m.visible=!!(mask&(1<<sector(m.position)));
   for(const m of this.keys)m.visible=!!(mask&(1<<sector(m.position)));
-  for(const m of this.bulbs)m.visible=!!(mask&(1<<sector(m.position)));
+  const {x,z}=camera.position;
+  for(let i=0;i<this.rigs.length;i++){
+   const {object,near,far}=this.rigs[i];
+   object.visible=!!(mask&(1<<i));
+   const rect=zones[i];
+   const dx=rect?Math.max(0,rect[0]-x,x-rect[2]):Math.abs(x);
+   const dz=rect?Math.max(0,rect[1]-z,z-rect[3]):Math.abs(z-5.84);
+   object.geometry=dx*dx+dz*dz<4?near:far;
+  }
   for(let i=0;i<this.cabinets.length;i++){
    const pair=this.cabinets[i];
    pair[0].visible=pair[1].visible=!!(mask&(1<<sector(lockers[i])));
@@ -1020,11 +1076,10 @@ export class World{
   this.handle.rotation.z=s.power?.62:-.62;
   this.handle.position.y=s.power?1.62:1.50;
   this.pilot.material.color.setHex(s.power?0x96ed88:0xdc3c15);
-  for(const [j,bulb] of this.bulbs.entries()){
-   const {i}=lamps[j];
+  for(let i=0;i<rooms.length;i++){
    const on=s.power&&s.lights[i]&&!flicker;
    this.keys[i].rotation[switches[i].nz?'x':'z']=(s.lights[i]?1:-1)*.39;
-   bulb.material.color.setHex(on?0xffd795:0x141619);u.activeLight.value[i]=+on;
+   u.activeLight.value[i]=+on;
   }
   this.doors.forEach((m,i)=>{
     const l=leaf(i,s.doors[i].at);m.position.set(l.x,0,l.z);m.rotation.y=-Math.atan2(l.dz,l.dx);

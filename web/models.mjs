@@ -141,7 +141,7 @@ export function detailStation({parent,box,cyl,mesh,block,rect,basic,canvasMat,pl
    for(let j=0;j<10;j++)pipe(x,.95,z+d*(j-4)*.053,r+.033,.037,dark);
    pipe(x,.95,z+d*.45,r*.69,.1,dark);
    for(let j=-4;j<=4;j++)box(x+j*r*.13,.95,z+d*.45+.06,.022,r*1.04,.02,steel);
-   cyl(x,1.88,z-.22,.191,1.9,rust);
+   cyl(x,1.743,z-.22,.143,1.626,rust);
    for(const y of [1.73,2.52])cyl(x,y,z-.22,.263,.102,bronze);
    valve(x,1.92,z+.17,.24);dial(x,2.36,z+.014,.163);
    hazard(x,.26,front+.017,w*.88);
@@ -222,19 +222,7 @@ export function detailStation({parent,box,cyl,mesh,block,rect,basic,canvasMat,pl
    for(let j=0;j<4;j++)box(x,.64,z+.15+j*.095,w*.91,.026,.046,0x8b9480);
   }
  }
- // The pipe gallery and its wayfinding boards are visible from the vestibule.
- for(const side of [-1,1]){
-  for(let j=0;j<2;j++){
-   const x=side*(.91+j*.223);
-   pipe(x,2.68,-.71,.075,10.36,j?rust:steel);
-   for(let t=0;t<6;t++)pipe(x,2.68,4.03-t*1.73,.107,.079,bronze);
-  }
- }
- for(let i=0;i<4;i++){
-  const z=-8.43+i*.205;
-  box(1,2.694,z,17.41,.117,.127,i%2?rust:steel);
-  for(let n=0;n<13;n++)box(-7.3+n*1.349,2.69,z,.072,.191,.193,dark);
- }
+ // Wayfinding boards below the service runs.
  for(const a of arches.slice(1)){
   const {x,z,w,nx}=a;
   box(x,2.778,z,nx?.26:w,.44,nx?w:.26,steel);
@@ -246,8 +234,6 @@ export function detailStation({parent,box,cyl,mesh,block,rect,basic,canvasMat,pl
  plaque(parent,6.845,2.75,.4,1.62,.26,'В   ГАЛЕРЕЮ',-PI/2);
  plaque(parent,9.64,2.75,-3.35,1.47,.26,'СТОЛОВАЯ',-PI/2);
  plaque(parent,-4.85,2.762,-14.421,1.87,.28,'АНАЛИЗ   ВОДЫ');
- for(const x of [-12.7,-10.16])pipe(x,2.73,-6.4,.112,12.28,rust);
- for(const z of [-2,-4,-6,-8,-10,-12])cross(-11.31,2.88,z,.146,6.69,dark);
  // Workshop tool board, with silhouettes of the missing tools.
  box(3.622,1.651,-1.827,2.84,1.103,.091,0x55452f);
  for(let j=0;j<11;j++){

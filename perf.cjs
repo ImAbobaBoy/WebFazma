@@ -157,9 +157,10 @@ if(!args.some(s=>s.startsWith('site='))){process.env.PORT='18628';require('./ser
     const {s}=createGame([{id:'a',name:'A'}],1,2),p=s.players.a;
     s.power=true;s.lights.fill(true);
     const test=w.visibility.bind(w);
-    const forced=()=>{
+    const forced=camera=>{
+     test(camera); // Select the same overhead LOD before bypassing visibility.
      for(const m of w.batches)m.base.visible=m.pre.visible=true;
-     for(const m of [...w.cupModels,...w.cabinets.flat(),...w.keys,...w.bulbs,...w.papers,w.rain,w.bench.root])m.visible=true;
+     for(const m of [...w.cupModels,...w.cabinets.flat(),...w.keys,...w.rigs.map(r=>r.object),...w.papers,w.rain,w.bench.root])m.visible=true;
     };
     const width=gl.drawingBufferWidth,height=gl.drawingBufferHeight;
     const a=new Uint8Array(width*height*4),b=new Uint8Array(a.length);
@@ -185,7 +186,7 @@ if(!args.some(s=>s.startsWith('site='))){process.env.PORT='18628';require('./ser
       const causes=[];
       if(bad.length<8){
        const extras=[...w.batches.map(({base,pre},i)=>['chunk '+i,()=>{base.visible=pre.visible=true}]),
-        ['rain',()=>w.rain.visible=true],['props',()=>{for(const m of [...w.cupModels,...w.cabinets.flat(),...w.keys,...w.bulbs,...w.papers,w.bench.root])m.visible=true}]];
+        ['rain',()=>w.rain.visible=true],['props',()=>{for(const m of [...w.cupModels,...w.cabinets.flat(),...w.keys,...w.rigs.map(r=>r.object),...w.papers,w.bench.root])m.visible=true}]];
        for(const [label,extra] of extras){
         capture(()=>{test();extra()},b,camera);
         if(!a.some((n,i)=>Math.abs(n-b[i])>1))causes.push(label);
