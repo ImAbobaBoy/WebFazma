@@ -6,10 +6,11 @@ const {WebSocketServer,WebSocket} = require('ws');
 const files={'/':'text/html','/ui.css':'text/css','/vendor/three.js':'text/javascript','/vendor/LICENSE.txt':'text/plain'};
 for(const name of ['app','world','radio','logic','link','instruments','station','models','controls','motion','emf','grip','camcorder','projector','incense','tonic','tonic-pose']) files['/'+name+'.mjs']='text/javascript';
 files['/charts.mjs']='text/javascript';
+files['/linings.mjs']=files['/wall-charts.mjs']='text/javascript';
 const assets=new Map();
 const models=['emf-05','ir-550','vesper','tr-204','v-124','folio','l-96','salt','incense','tonic','uv-365'];
 const mime={glb:'model/gltf-binary',webp:'image/webp',wav:'audio/wav'};
-for(const name of [...models.map(n=>n+'.glb'),'station.webp','relief.webp','boots.wav']){
+for(const name of [...models.map(n=>n+'.glb'),'station.webp','relief.webp','boots.wav','lining.webp','lining-n.webp','joinery.webp']){
  const path='/assets/'+name;
  const data=readFileSync(__dirname+'/web'+path);
  const tag='"'+createHash('sha256').update(data).digest('hex')+'"';

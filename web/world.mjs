@@ -1,5 +1,7 @@
 import * as T from './vendor/three.js';
 import {size,charts} from './charts.mjs';
+import {elevations,rails} from './linings.mjs';
+import {dims,rects} from './wall-charts.mjs';
 import {grounds,deckHalf} from './station.mjs';
 import {detailStation,makeGear} from './models.mjs';
 import {MeterKit} from './emf.mjs';
@@ -76,16 +78,18 @@ function printedSurface(map,lights,index){
 }
 const vert=`
 invariant gl_Position;
-#ifdef PAVING
+#if defined(PAVING) || defined(LINING)
 varying vec2 chart;
 #endif
 attribute vec3 tint;
 attribute float surface;
+varying vec3 localPoint;
 varying vec3 pos,N,C;
 varying float mode;
 void main(){
  vec4 w=modelMatrix*vec4(position,1.);
- #ifdef PAVING
+ localPoint=position;
+ #if defined(PAVING) || defined(LINING)
  chart=uv;
  #endif
  pos=w.xyz; N=normalize((vec4(normalMatrix*normal,0.)*viewMatrix).xyz);C=tint;mode=surface;
@@ -143,7 +147,9 @@ float zone(vec3 p){
  return -1.;
 }
 uniform sampler2D grain;
-#ifdef PAVING
+uniform sampler2D joinery;
+varying vec3 localPoint;
+#if defined(PAVING) || defined(LINING)
 varying vec2 chart;
 uniform sampler2D finishMap,reliefMap;
 uniform bool mapped;
@@ -166,22 +172,51 @@ void main(){
  vec3 n=normalize(N);
  vec3 dir=pos-cameraPosition;
  float d=length(dir);
- #ifdef PAVING
+ #if defined(PAVING) || defined(LINING)
  vec3 v=dir/d;
  vec3 micro=texture2D(reliefMap,chart).rgb;
- float grit=texture2D(grain,pos.xz*1.94).r;
  float rough=mapped?clamp(micro.b,.18,.94):.72;
  vec3 paint=mapped?texture2D(finishMap,chart).rgb:C;
+ #ifdef LINING
+ // U runs along increasing world X or Z, V runs from the ceiling down.
+ vec3 tangent=abs(n.x)>.5?vec3(0.,0.,1.):vec3(1.,0.,0.);
+ vec2 local=vec2(dot(pos,tangent),pos.y);
+ float grit=texture2D(joinery,local*.93).g;
+ paint*=1.+(grit-.5)*.36;
+ if(mapped)n=normalize(n+tangent*((micro.r-.502)*2.)+vec3(0.,(micro.g-.502)*2.,0.));
+ #else
+ float grit=texture2D(grain,pos.xz*1.94).r;
  paint*=1.+(grit-.5)*.084;
  if(mapped)n=normalize(vec3((micro.r-.502)*2.,1.,(micro.g-.502)*2.));
+ #endif
  vec3 gloss=vec3(0.);
  #else
  vec2 tc=abs(n.y)>.55?pos.xz:(abs(n.x)>.55?pos.zy:pos.xy);
  float grit=texture2D(grain,tc*.27).r;
- float wood=texture2D(grain,tc*vec2(.31,3.2)).g;
- float stains=texture2D(grain,tc*.093).g;
- vec3 paint=C*(.68+grit*.31+stains*.25);
- if(mode>.5&&mode<1.5)paint*=.66+wood*.64;
+ vec3 paint;
+ float rain=0.;
+ if(mode>2.5){
+  // 3 trim, 4 timber doors, 5 enamel doors, 6 glass, 7 woodwork.
+  // Door coatings must stay attached to their hinges as the leaf rotates.
+  bool leaf=mode>3.5&&mode<5.5;
+  vec2 st=leaf?localPoint.xy:tc;
+  vec3 detail=texture2D(joinery,st*vec2(.82,.61)).rgb;
+  bool wood=mode>6.5||(leaf&&mode<4.5);
+  paint=C*(1.+(wood?detail.r-.5:detail.g-.5)*(wood?.92:.53));
+  if(leaf){
+   vec2 panel=abs(st-vec2(.735,st.y>1.11?1.62:.6));
+   float edge=min(.591-panel.x,.395-panel.y);
+   float wear=(1.-smoothstep(.0,.034,abs(edge)))*smoothstep(.43,.69,detail.g);
+   paint=mix(paint,vec3(.57,.46,.31),.48*wear);
+   if(edge>0.)paint*=.70+.30*smoothstep(0.,.048,edge);
+   paint*=.72+.28*smoothstep(0.,.29,st.y);
+  }
+  if(mode>5.5&&mode<6.5)rain=detail.b;
+ }else{
+  float stains=texture2D(grain,tc*.093).g;
+  paint=C*(.68+grit*.31+stains*.25);
+  if(mode>.5&&mode<1.5)paint*=.66+texture2D(grain,tc*vec2(.31,3.2)).g*.64;
+ }
  #endif
  float beam=smoothstep(.91,.995,dot(normalize(dir),look));
  float disk=smoothstep(.937,.97,dot(normalize(dir),look));
@@ -197,7 +232,7 @@ void main(){
     float shade=occlusion(pos+n*.027,at,idx);
     vec3 hue=(idx==1||idx==5||idx==9)?vec3(.67,.89,.98):(idx==4||idx==2)?vec3(1.,.61,.3):vec3(1.,.81,.59);
     lum+=light(pos,n,at,hue,5.25)*shade;
-    #ifdef PAVING
+    #if defined(PAVING) || defined(LINING)
     gloss+=hue*shade*sheen(n,v,normalize(at-pos),rough)*1.48;
     #endif
   }
@@ -217,14 +252,18 @@ void main(){
  }
  lum+=(beam*.8+disk*.2)*(.22+.78*abs(dot(n,normalize(dir))))*(torch*vec3(.98,.96,.89)*1.69+uv*vec3(.53,.18,1.9))/(1.+.074*d*d);
  vec3 col=paint*lum;
- #ifdef PAVING
+ #if defined(PAVING) || defined(LINING)
  if(outside)gloss+=vec3(.93,.68,.38)*sheen(n,v,normalize(vec3(0.,2.57,5.84)-pos),rough);
  col+=gloss+sheen(n,v,-v,rough)*beam*(torch*vec3(1.,.98,.93)+uv*vec3(.37,.13,.8));
  // Roll off bright ceramic highlights without flattening the dark parts.
  vec3 excess=max(col-.68,0.);
  col=min(col,vec3(.68))+excess/(1.+excess*3.125);
  #else
- if(mode>1.5)col=C;
+ if(mode>1.5&&mode<2.5)col=C;
+ if(mode>5.5&&mode<6.5){
+  float fog=.42*(1.-smoothstep(.83,1.39,pos.y))+.21*smoothstep(2.12,2.52,pos.y);
+  col=C*.63+vec3(.28,.36,.41)*(.18+rain+.54*fog)*(.12+lum*.46);
+ }
  #endif
  col=mix(col,vec3(.067,.115,.155),smoothstep(8.,32.,d)*.94);
  if(night>.5){
@@ -322,6 +361,18 @@ class Builder{
  }
 }
 const lamps=rooms.flatMap(([x,z],i)=>(i===4?[-3,3]:i===6?[-.96,.96]:i===9?[-5,0,5]:[0]).map(offset=>({x:x+(i===4?0:offset),z:z+(i===4?offset:0),i})));
+// Each pair shares one UV layout. Keep the vertex colors as a fallback
+// until both maps are decoded, so a slow load doesn't change the normals.
+function atlasUniforms(lights,finish,relief){
+ const loader=new T.TextureLoader(),mapped={value:false};
+ let count=0;
+ const load=name=>{
+  const map=loader.load('./assets/'+name+'.webp',()=>{mapped.value=++count===2});
+  map.flipY=false;map.anisotropy=4;
+  return {value:map};
+ };
+ return {...lights,mapped,finishMap:load(finish),reliefMap:load(relief)};
+}
 // One draw for all floor surfaces. Chart borders are dilated during baking.
 function paving(parent,lights){
  const geo=new T.BufferGeometry(),points=[],coords=[],indices=[],normals=[],tints=[];
@@ -351,18 +402,104 @@ function paving(parent,lights){
  geo.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
  geo.setAttribute('tint',new T.Uint8BufferAttribute(tints,3,true));
  geo.setAttribute('uv',new T.Float32BufferAttribute(coords,2));
- const loader=new T.TextureLoader(),mapped={value:false};
- let count=0;
- const load=name=>{
-  const map=loader.load('./assets/'+name+'.webp',()=>{mapped.value=++count===2});
-  map.flipY=false;map.anisotropy=4;
-  return {value:map};
- };
- const uniforms={...lights,mapped,finishMap:load('station'),reliefMap:load('relief')};
+ const uniforms=atlasUniforms(lights,'station','relief');
  const mat=new T.ShaderMaterial({defines:{PAVING:1},uniforms,vertexShader:vert,fragmentShader:frag});
  const ground=mesh(parent,geo,mat);
  ground.matrixAutoUpdate=false;
  return ground;
+}
+// The depth pre-pass already contains the wall cores. One additional draw
+// skins both sides, including the beam over each door. Coordinates on the
+// opposite side of any wall always belong to a different atlas chart.
+function lineStation(parent,lights,b,box,pipe){
+ const positions=[],uv=[],normals=[],tints=[],indices=[];
+ const timber=[0x563824,0x353c3a,0x432919,0x4b4534,0x273431,0x30473f,0x3e3530,0x533728,0x244640,0x2a403b,0x2a3336,0x433831];
+ for(const [j,{horizontal:hor,i,start,end,sign,at,spans}] of elevations.entries()){
+  if(!spans.length)continue;
+  const [u,v,w,h]=rects[j],color=wallColors[i]??0x48605a;
+  const exterior=i===11,front=exterior&&at===5,off=front?.204:.089;
+  const point=(s,y,r)=>hor?[s,y,at+sign*r]:[at+sign*r,y,s];
+  const trim=(s,y,r,length,height,depth,c)=>box(...point(s,y,r),hor?length:depth,height,hor?depth:length,c,3);
+  const post=(s,y,r,radius,height,c)=>b.add(pipe,...point(s,y,r),radius,height,radius,c,3);
+  const tube=(s,y,r,length,radius,c)=>b.add(pipe,...point(s,y,r),radius,length,radius,c,3,hor?0:PI/2,0,hor?PI/2:0);
+  const rail=rails[i],wood=timber[i];
+  for(const [a,d,low] of spans){
+   const base=positions.length/3,mid=(a+d)*.5,len=d-a;
+   for(const [s,y] of [[a,low],[d,low],[d,3],[a,3]]){
+    positions.push(...point(s,y,off));
+    normals.push(hor?0:sign,0,hor?sign:0);
+    tints.push(color>>16,(color>>8)&255,color&255);
+    uv.push((u+w*(s-start)/(end-start))/dims[0],(v+h*(1-y/3))/dims[1]);
+   }
+   if((sign>0)===hor)indices.push(base,base+1,base+2,base,base+2,base+3);
+   else indices.push(base,base+2,base+1,base,base+3,base+2);
+   if(exterior){
+    if(front){
+     if(!low)trim(mid,.082,.182,len,.164,.073,0x312c24);
+     trim(mid,2.947,.183,len,.106,.08,0x40342a);
+     for(let q=1;q<17;q++){
+      const y=q*.175;
+      if(y>low)trim(mid,y,.204,len,.014,.014,0x374b40);
+     }
+    }
+    continue;
+   }
+   if(!low){
+    // Stepped base, rolled lip and dado, fitted between openings.
+    trim(mid,.053,.099,len,.106,.034,wood);
+    trim(mid,.102,.107,len,.018,.026,wood+0x100e0b);
+    trim(mid,.118,.098,len,.013,.024,wood);
+    if(rail){
+     trim(mid,rail-.024,.098,len,.051,.035,wood);
+     trim(mid,rail+.014,.102,len,.024,.054,wood+0x15120c);
+     trim(mid,rail-.056,.094,len,.012,.024,wood+0x090806);
+    }
+    if(i===0){
+     for(let s=start+.74;s<end;s+=.74)if(s>a+.05&&s<d-.05){
+      trim(s,1.936,.097,.046,1.751,.028,0x543b2b);
+      trim(s,1.926,.111,.008,1.698,.006,0x977446);
+     }
+    }
+   }
+   const industrial=[1,4,6,10].includes(i);
+   if(!industrial){
+    trim(mid,2.941,.108,len,.095,.073,wood);
+    trim(mid,2.882,.099,len,.029,.043,wood+0x120f09);
+    trim(mid,2.863,.091,len,.012,.023,wood);
+   }else{
+    // Service lines bridge door heads. Couplings sit on bracket plates.
+    const y=i===6?2.708:2.748,r=i===6?.049:.032;
+    tube(mid,y,.143,len,r,i===4?0x84472c:i===6?0x914033:0x5c635f);
+    tube(mid,y+.117,.125,len,.019,0x383c39);
+    for(let s=a+.31;s<d-.09;s+=1.46){
+     trim(s,y+.04,.099,.098,.26,.026,0x353a38);
+     tube(s,y,.143,.067,r+.011,0x343a39);
+     tube(s,y,.143,.04,r+.013,0x97866a);
+     tube(s,y+.117,.125,.043,.027,0x807460);
+    }
+    if(low||len<2.96||i===10)continue;
+    const s=a+.337;
+    post(s,1.395,.14,.026,2.705,0x565e58);
+    for(const k of [.31,1.22,2.35]){
+     trim(s,k,.104,.128,.071,.036,0x383a35);
+     post(s,k,.14,.034,.045,0x97866b);
+    }
+    post(s,y,.14,.061,.116,0x383c38);
+   }
+  }
+ }
+ const geo=new T.BufferGeometry();
+ geo.setIndex(indices);
+ geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+ geo.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+ geo.setAttribute('tint',new T.Uint8BufferAttribute(tints,3,true));
+ geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+ const uniforms=atlasUniforms(lights,'lining','lining-n');
+ const mat=new T.ShaderMaterial({defines:{LINING:1},uniforms,vertexShader:vert,fragmentShader:frag});
+ const skin=mesh(parent,geo,mat);
+ skin.name='Station walls';
+ skin.renderOrder=-1;
+ skin.matrixAutoUpdate=false;
 }
 function landscape(parent,mat){
  const batches=Array.from({length:shared+1},()=>new Builder());
@@ -395,28 +532,22 @@ function landscape(parent,mat){
   box(x,3.085,z,w+.14,.17,h+.14,0x928875);
   for(let n=a+.42;n<c;n+=1.55)box(n,2.966,z,.119,.162,h,boards?0x392d24:0x303b40,1);
  });
- for(const [x,z,w,d] of wall){
-  const hor=w>d;
-  box(x,1.51,z,w,3,d,0x9e9a87);
-  for(const sign of [-1,1]){
-   const i=room({x:x+(hor?0:sign*.12),z:z+(hor?sign*.12:0)});
-   if(i<0)continue;
-   const steel=i===4||i===6||i>=9;
-   const strip=(y,h,t,col,mode=0)=>box(x+(hor?0:sign*.083),y,z+(hor?sign*.083:0),hor?w:t,h,hor?t:d,col,mode);
-   strip(.558,1.108,.019,wallColors[i],steel?0:1);
-   strip(2.07,1.9,.012,steel?0x777d78:i===5?0xc1cfbf:i===3?0xb39c84:0xb6ab91);
-   strip(1.13,.08,.05,steel?0xb47c32:0x463626);strip(.07,.12,.064,0x292925);strip(2.93,.134,.05,0x392d24);
-   for(let j=.24;j<(hor?w:d);j+=steel?1.31:.24)
-    box(hor?x-w/2+j:x+sign*.106,steel?1.48:.58,hor?z+sign*.106:z-d/2+j,hor?.018:.025,steel?2.79:1.02,hor?.025:.018,steel?0x383c39:0x303735);
-  }
- }
+ for(const [x,z,w,d] of wall)box(x,1.5,z,w,3,d,0x857a63,3);
+ lineStation(parent,mat.uniforms,b,box,pipe);
  for(const [i,{x,z,nx,nz}] of doors.entries()){
   box(x,2.68,z,nx?.16:1.53,.81,nx?1.53:.16,0xa89b83);
-  for(const q of [-1,1])box(x+(nz?q*.75:0),1.16,z+(nx?q*.75:0),nx?.25:.09,2.32,nx?.09:.25,0x5b4432,1);
-  box(x,2.29,z,nx?.25:1.64,.12,nx?1.64:.25,0x503828);
+  const casing=i>=4?0x394444:0x593e2c;
+  for(const q of [-1,1]){
+   box(x+(nz?q*.75:0),1.16,z+(nx?q*.75:0),nx?.25:.09,2.32,nx?.09:.25,casing,7);
+   box(x+(nz?q*.787:0),1.116,z+(nx?q*.787:0),nx?.268:.025,2.232,nx?.025:.268,casing+0x100d09,3);
+   box(x+(nz?q*.713:0),1.116,z+(nx?q*.713:0),nx?.257:.017,2.232,nx?.017:.257,casing-0x100d09,3);
+  }
+  box(x,2.29,z,nx?.269:1.64,.12,nx?1.64:.269,casing,3);
+  box(x,2.216,z,nx?.183:1.48,.031,nx?1.48:.183,casing-0x100d09,3);
+  box(x,2.351,z,nx?.29:1.675,.023,nx?1.675:.29,casing+0x110e09,3);
   sign(parent,x-nx*.106,2.57,z-nz*.106,1.3,.235,rooms[i][2].toUpperCase(),Math.atan2(-nx,-nz));
   const leaf=new T.Group();leaf.position.set(x,0,z-.735);parent.add(leaf);
-  const panel=new Builder(),part=(...a)=>panel.add(cube,...a,1);
+  const panel=new Builder(),part=(...a)=>panel.add(cube,...a,i>=4?5:4);
   part(.735,1.1,0,1.47,2.2,.07,i>=4?0x35565a:0x594334);
   for(const sign of [-1,1]){
    for(let y of [.6,1.62])part(.735,y,.046*sign,1.21,.83,.026,i>=4?0x33474a:0x392b24);
@@ -433,24 +564,28 @@ function landscape(parent,mat){
   leaf.name='door'+i;
  }
  for(const side of [-1,1]){
-  box(side*.949,1.16,5,.12,2.32,.36,0x594736,1);
-  for(let i=0;i<18;i++)box(3.54*side,.092+i*.175,5.12,5.03,.168,.07,0x48605a+Math.floor(rnd()*14)*0x010101,1);
-  for(let j of [1.14,5.95])box(j*side,1.6,5.2,.16,3.2,.21,0x775942,1);
+  box(side*.949,1.16,5,.12,2.32,.439,0x594736,7);
+  box(3.54*side,1.548,5.128,5.03,3.096,.137,0x344a43,3);
+  for(let j of [1.14,5.95])box(j*side,1.6,5.2,.16,3.2,.21,0x775942,7);
   windowBox(3.65*side,5.235,0,1,side<0?0x29251f:0x172233);
  }
  for(const {x,z,nx,nz} of windows)windowBox(x-.15*nx,z-.15*nz,nx,nz,0x101d30);
  function windowBox(x,z,nx,nz,color){
   const part=(dx,y,w,h,d,c,m=0,front=0)=>box(x+nx*front+nz*dx,y,z+nz*front+nx*dx,nx?d:w,h,nx?w:d,c,m);
-  part(0,1.67,2.2,1.79,.08,0x453529);
-  part(0,1.67,1.99,1.6,.09,color,2,.025);
-  for(let i of [-.97,-.33,.33,.97])part(i,1.67,.058,1.64,.11,0x373739,1,.058);
-  part(0,1.89,2.1,.063,.13,0x383633,1,.056);
-  part(0,.798,2.37,.09,.33,0x604631,1,.068);
-  for(let i=0;i<18;i++)part(rnd()*1.89-.945,.96+rnd()*1.39,.009,rnd()*.37,.014,0x505f57,0,.085);
+  part(0,1.67,2.2,1.79,.08,0x453529,7);
+  part(0,1.67,1.99,1.6,.09,color,6,.025);
+  for(let i of [-.97,-.33,.33,.97]){
+   part(i,1.67,.069,1.64,.045,0x262724,3,.064);
+   part(i,1.67,.046,1.64,.047,0x4c4336,7,.087);
+  }
+  part(0,1.89,2.1,.063,.13,0x383633,3,.056);
+  part(0,2.515,2.24,.104,.146,0x574533,3,.023);
+  part(0,.798,2.37,.09,.33,0x604631,3,.068);
+  part(0,.738,2.22,.037,.234,0x412f22,3,.055);
  }
- box(0,2.75,5,1.92,.92,.26,0x364f4a);
+ box(0,2.75,5.035,1.92,.92,.24,0x364f4a,3);
  box(0,2.27,5,1.97,.13,.34,0x4a352a);
- sign(parent,0,2.65,5.158,1.74,.342,'ПОСТ   04',0,'#27322d','#f7d095');
+ sign(parent,0,2.65,5.24,1.74,.342,'ПОСТ   04',0,'#27322d','#f7d095');
  for(let i=0;i<14;i++)box(0,3.19+i*.147,5.03,12.1-i*.86,.144,.16,0x594737,1);
  for(const q of [-1,1]){
   box(q*3.25,4.09,0,6.95,.19,11.84,0x222a2b,0,0,0,-q*.308);
@@ -753,6 +888,9 @@ export class World{
   this.edges=edges;
   u.doorLines={value:panels.map(i=>edges[i])};
   u.heading={value:[vec(),vec(),vec()]};
+  const joinery=new T.TextureLoader().load('./assets/joinery.webp');
+  joinery.wrapS=joinery.wrapT=T.RepeatWrapping;
+  joinery.anisotropy=4;u.joinery={value:joinery};
   const station=new T.ShaderMaterial({uniforms:u,vertexShader:vert,fragmentShader:frag});
   this.paving=paving(sc,u);
   this.batches=landscape(sc,station);
