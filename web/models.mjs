@@ -1,8 +1,8 @@
 import * as T from './vendor/three.js';
-import {props,arches,room} from './logic.mjs';
+import {props,room} from './logic.mjs';
 const PI=Math.PI;
 
-export function makeGear(o,{mesh,block,rect,basic,canvasMat,plaque}){
+export function makeGear(o,{mesh,block,rect,basic,canvasMat}){
  const root=new T.Group(),k=o.gear;
  const box=(...v)=>block(root,...v);
  function cylinder(x,y,z,r,h,color,lying=false,r2=r){
@@ -91,7 +91,7 @@ export function makeGear(o,{mesh,block,rect,basic,canvasMat,plaque}){
 }
 
 // Bake pipework, gauges, laboratory glass and the kitchen into the static station mesh.
-export function detailStation({parent,box,cyl,mesh,block,rect,basic,canvasMat,plaque,rnd}){
+export function detailStation({box,cyl,sign,rnd}){
  const dark=0x252f30,rust=0x8c4f30,bronze=0xae8550,steel=0x42565a,red=0x943124,cream=0xd0bea0;
  const pipe=(x,y,z,r,len,c)=>cyl(x,y,z,r,len,c,0,PI/2);
  const cross=(x,y,z,r,len,c)=>box(x,y,z,len,r,r,c);
@@ -163,13 +163,13 @@ export function detailStation({parent,box,cyl,mesh,block,rect,basic,canvasMat,pl
    box(x,.926,front-.22,1.14,.99,.3,steel);panel(x,.985,front-.124,1.05,.86);
    hazard(x,.25,front+.017,w*.964);
    box(x,1.493,front-.116,1.018,.323,.114,steel);
-   plaque(parent,x,1.518,front-.041,.95,.247,'ГТ   /   0'+machine,0,'#2d3634','#dfce92');
+   sign('turbine'+machine,x,1.518,front-.041,.95,.247);
   }
   if(kind==='console'||kind==='radio'){
    box(x,.951,z,w,1.9,d,dark);box(x,1.941,z,w+.038,.074,d+.03,steel);
    if(kind==='console'){
     box(x,2.1,front-.117,1.87,.39,.173,steel);
-    plaque(parent,x,2.1,front-.01,1.782,.26,x<3?'ГЕНЕРАТОР   I':'ГЕНЕРАТОР   II');
+    sign(x<3?'gen1':'gen2',x,2.1,front-.01,1.782,.26);
    }
    const count=kind==='console'?3:2;
    for(let j=0;j<count;j++){
@@ -223,17 +223,12 @@ export function detailStation({parent,box,cyl,mesh,block,rect,basic,canvasMat,pl
   }
  }
  // Wayfinding boards below the service runs.
- for(const a of arches.slice(1)){
-  const {x,z,w,nx}=a;
-  box(x,2.778,z,nx?.26:w,.44,nx?w:.26,steel);
-  for(const side of [-1,1])box(x+(nx?0:w*.49*side),1.31,z+(nx?w*.49*side:0),.118,2.62,.118,steel);
- }
- plaque(parent,0,2.773,-5.854,2.318,.314,'←  НАСОСНАЯ     /     ТУРБИНЫ  →');
- plaque(parent,0,2.777,-6.146,1.75,.313,'К   ВЫХОДУ',PI,'#315245');
- plaque(parent,-7.642,2.75,-2.65,1.52,.26,'НАСОСНАЯ',PI/2);
- plaque(parent,6.845,2.75,.4,1.62,.26,'В   ГАЛЕРЕЮ',-PI/2);
- plaque(parent,9.64,2.75,-3.35,1.47,.26,'СТОЛОВАЯ',-PI/2);
- plaque(parent,-4.85,2.762,-14.421,1.87,.28,'АНАЛИЗ   ВОДЫ');
+ sign('junction',0,2.764,-5.854,1.608,.258);
+ sign('exit',0,2.777,-6.146,1.75,.313,PI);
+ sign('pump',-7.654,2.75,-2.65,1.52,.26,PI/2);
+ sign('gallery',6.854,2.75,.4,1.62,.26,-PI/2);
+ sign('canteen',9.654,2.75,-3.35,1.47,.26,-PI/2);
+ sign('water',-4.85,2.762,-14.491,1.87,.28);
  // Workshop tool board, with silhouettes of the missing tools.
  box(3.622,1.651,-1.827,2.84,1.103,.091,0x55452f);
  for(let j=0;j<11;j++){

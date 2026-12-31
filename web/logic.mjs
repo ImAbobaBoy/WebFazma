@@ -21,12 +21,16 @@ export const norm=(x,y)=>Math.atan2(Math.sin(x-y),Math.cos(x-y));
 export const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
 // The navigation grid keeps the ghost outside a cabinet. People and sight rays
 // collide with the three panels and the two moving leaves, never a solid volume.
-const blocks=[...wall,...furniture];
+// The front of the switchboard is also an interaction target. Keep the
+// case in the movement/path check, not in the sight ray to the lever.
+const board=[panel.x-.2,panel.z,.4,.55];
+const blocks=[...wall,...furniture,board];
 const shell=[...wall,...furniture.filter(v=>v[4]!=='locker')];
 for(const {x,z,w,d} of lockers){
  shell.push([x,z-d/2,w,.045,'locker']);
  for(const side of [-1,1])shell.push([x+side*w*.49,z,.042,d,'locker']);
 }
+const collision=[...shell,board];
 const overTable=(b,x,z,r=0)=>Math.abs(x-b.x)<b.w/2+r&&Math.abs(z-b.z)<b.d/2+r;
 export const eye=p=>p.crouch?.98:1.63;
 export const hand=(s,p)=>s.items[p.slots[p.slot]];
@@ -67,7 +71,7 @@ export function clear(x,z,hunt=false,r=.21,s=null){
  if(z>=5&&z<5.32&&Math.abs(x)>5.76)return false;
  if(s&&(s.doors.some((d,i)=>lineDist({x,z},leaf(i,d.at))<r+.034)||hitsPanel(s,l=>lineDist({x,z},l)<r+.023)))return false;
  if(z>5&&(s?.table&&overTable(s.table,x,z,r)||Math.abs(z-6.46)<.063+r&&Math.abs(Math.abs(x)-1.46)<.063+r))return false;
- return !(s?shell:blocks).some(([a,b,w,d])=>Math.abs(x-a)<w*.5+r&&Math.abs(z-b)<d*.5+r);
+ return !(s?collision:blocks).some(([a,b,w,d])=>Math.abs(x-a)<w*.5+r&&Math.abs(z-b)<d*.5+r);
 }
 export function move(p,x,z,locked=false,s=null){
  // A gate closing at the threshold must leave a route back into the corridor.

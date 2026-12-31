@@ -3,13 +3,14 @@ import {size,charts} from './charts.mjs';
 import {elevations,rails} from './linings.mjs';
 import {dims,rects} from './wall-charts.mjs';
 import {overhead} from './overhead.mjs';
+import {Fittings} from './fittings.mjs';
 import {grounds,deckHalf} from './station.mjs';
 import {detailStation,makeGear} from './models.mjs';
 import {MeterKit} from './emf.mjs';
 import {Camcorder} from './camcorder.mjs';
 import {Projector} from './projector.mjs';
 import {Tonic} from './tonic.mjs';
-import {incenseState,hand,protectedAt,placement,protection,norm,grace,zones,arches,floors,wallColors,interference,reading,rooms,doors,switches,wall,props,dist,room,inside,clamp,leaf,along,lockers,windows,powered,lockerOf,gear,sees} from './logic.mjs';
+import {incenseState,hand,protectedAt,placement,protection,norm,grace,zones,arches,floors,wallColors,interference,reading,rooms,doors,wall,props,dist,room,inside,clamp,leaf,along,windows,powered,lockerOf,gear,sees} from './logic.mjs';
 const PI=Math.PI;
 const vec=(...p)=>new T.Vector3(...p);
 const where=vec(),delta=vec(),shade=new T.Color(),direction=new T.Euler();
@@ -30,57 +31,14 @@ function canvasMat(w,h,fn,lit=true){
  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
  return basic(0xffffff,{map,transparent:true,depthWrite:false,side:T.DoubleSide});
 }
-function plaque(parent,x,y,z,w,h,word,yaw=0,bg='#192d2b',ink='#d2cca2'){
- const mat=canvasMat(768,160,(c,W,H)=>{
-  c.fillStyle=bg;c.fillRect(0,0,W,H);c.strokeStyle=ink;c.lineWidth=4;c.strokeRect(9,9,W-18,H-18);
-  c.fillStyle=ink;c.font='bold 87px Bahnschrift, sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText(word,W/2,H*.52,W-60);
-  for(const x of [25,W-25])for(const y of [26,H-26]){c.beginPath();c.arc(x,y,6,0,PI*2);c.fill()}
-  for(let i=0;i<2300;i++){c.fillStyle='rgba(0,0,0,.23)';c.fillRect(Math.random()*W,Math.random()*H,Math.random()*8,2)}
- });
- return rect(parent,x,y,z,w,h,mat,yaw);
-}
-// A spotlight can hit part of a notice. Sampling at its centre would
-// brighten the whole board when the beam crossed the middle.
-function printedSurface(map,lights,index){
- return new T.ShaderMaterial({
-  uniforms:{art:{value:map},zone:{value:index},look:lights.look,torch:lights.torch,
-   night:lights.night,uvLight:lights.uv,activeLight:lights.activeLight,
-   teamRoom:lights.teamRoom,team:lights.team,heading:lights.heading},
-  vertexShader:`
-   varying vec2 coord;varying vec3 pos;
-   void main(){
-    coord=uv;
-    vec4 p=modelMatrix*vec4(position,1.);
-    pos=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;
-   }`,
-  fragmentShader:`
-   varying vec2 coord;varying vec3 pos;
-   uniform sampler2D art;
-   uniform vec3 look,teamRoom,team[3],heading[3];
-   uniform int zone;
-   uniform float torch,night,uvLight,activeLight[${rooms.length}];
-   void main(){
-    vec3 dir=pos-cameraPosition;
-    float dd=dot(dir,dir);
-    float cone=smoothstep(.91,.995,dot(normalize(dir),look));
-    float glow=zone<0?.29:mix(.002,.38,activeLight[max(zone,0)]);
-    for(int i=0;i<3;i++){
-     if(int(teamRoom[i])!=zone)continue;
-     vec3 q=pos-team[i];
-     glow+=.56*smoothstep(.89,.985,dot(normalize(q),heading[i]))/(1.+.085*dot(q,q));
-    }
-    vec3 col=texture2D(art,coord).rgb;
-    vec3 light=vec3(glow)+cone*(torch*vec3(1.,.96,.89)+uvLight*vec3(.39,.17,.97))/(1.+.072*dd);
-    col=night>.5?vec3(.5,.95,.66)*(.02+dot(col,vec3(.26,.57,.17))):col*light;
-    gl_FragColor=vec4(col,1.);
-    #include <colorspace_fragment>
-   }`
- });
-}
 const vert=`
 invariant gl_Position;
 #if defined(PAVING) || defined(LINING)
 varying vec2 chart;
+#endif
+#ifdef FITTING
+attribute vec2 finish,cavity;
+varying vec2 fitted,finishMask,shadeUV;
 #endif
 attribute vec3 tint;
 attribute float surface;
@@ -90,6 +48,9 @@ varying float mode;
 void main(){
  vec4 w=modelMatrix*vec4(position,1.);
  localPoint=position;
+ #ifdef FITTING
+ fitted=uv;finishMask=finish;shadeUV=cavity;
+ #endif
  #if defined(PAVING) || defined(LINING)
  chart=uv;
  #endif
@@ -152,6 +113,11 @@ uniform sampler2D joinery;
 #ifdef RIG
 uniform sampler2D iron;
 #endif
+#ifdef FITTING
+uniform sampler2D foundry,mist,letters,recess;
+uniform float power;
+varying vec2 fitted,finishMask,shadeUV;
+#endif
 varying vec3 localPoint;
 #if defined(PAVING) || defined(LINING)
 varying vec2 chart;
@@ -194,6 +160,57 @@ void main(){
  if(mapped)n=normalize(vec3((micro.r-.502)*2.,n.y,(micro.g-.502)*2.));
  #endif
  vec3 gloss=vec3(0.);
+ #elif defined(FITTING)
+ vec3 v=dir/d;
+ bool timber=mode<2.5;
+ bool brightMetal=mode>3.5&&mode<5.5;
+ bool badge=abs(mode-7.)<.5;
+ bool pane=abs(mode-8.)<.5||abs(mode-9.)<.5||mode>11.5;
+ vec2 st=badge||pane?localPoint.xy:fitted;
+ vec2 grainUV=mode>1.5&&mode<2.5?st.yx:st;
+ vec3 pat=texture2D(foundry,grainUV*vec2(.81,.69)).rgb;
+ vec3 fine=texture2D(foundry,st*3.47).rgb;
+ float grit=pat.g*.56+fine.g*.44;
+ float cavityShade=shadeUV.x>0.?texture2D(recess,shadeUV).r:1.;
+ float edge=finishMask.x,ao=finishMask.y*(.18+.82*cavityShade);
+ float contact=1.-ao;
+ float chip=smoothstep(.70,.86,pat.b+edge*.49);
+ float rust=smoothstep(.59,.83,pat.b+.25*edge);
+ float h=grit*.56+.29*pat.b;
+ vec3 paint=C;
+ float rough=.64;
+ if(timber){
+  paint*=.43+.94*pat.r+.21*fine.r;
+  paint=mix(paint,vec3(.62,.44,.255),chip*.67);
+  h=.8*pat.r+.37*fine.r;
+  rough=.58+pat.b*.28;
+ }else if(mode<3.5){
+  paint*=.78+.44*grit;
+  paint=mix(paint,vec3(.26,.133,.067),rust*.82);
+  paint=mix(paint,vec3(.59,.538,.43),chip*.72);
+  rough=.38+.25*pat.b;
+ }else if(brightMetal){
+  paint*=.38+.48*grit+.32*edge;
+  paint*=1.-.33*smoothstep(.35,.68,fine.b);
+  paint=mix(paint,mode>4.5?vec3(.18,.23,.167):vec3(.286,.158,.084),rust*.56);
+  rough=.24+.29*pat.b;
+ }else if(badge){
+  paint=texture2D(letters,fitted).rgb;
+  rough=.51;
+ }else{
+  paint*=.62+.49*grit;
+  paint=mix(paint,vec3(.62,.54,.42),.34*chip);
+  rough=.36+.195*pat.b;
+ }
+ vec3 dx=dFdx(pos),dy=dFdy(pos);
+ vec3 a=cross(dy,n),b=cross(n,dx);
+ float det=dot(dx,a);
+ vec3 slope=sign(det)*(dFdx(h)*a+dFdy(h)*b)/max(abs(det),.0000001);
+ n=normalize(n-slope*(brightMetal?.00038:timber?.00079:.00047));
+ vec3 glint=vec3(0.);
+ float spec=brightMetal?.37:timber?.071:badge?.08:.155;
+ paint*=ao*(1.-contact*.47*pat.b);
+ if(mode<3.5&&shadeUV.y>.0&&shadeUV.y<.37)paint*=.71+.29*smoothstep(0.,.26,localPoint.y+pat.g*.06);
  #elif defined(RIG)
  // World-scale patina over turned and swept surfaces. Blend projections
  // at grazing angles to keep elbows seamless.
@@ -215,24 +232,9 @@ void main(){
  vec2 tc=abs(n.y)>.55?pos.xz:(abs(n.x)>.55?pos.zy:pos.xy);
  float grit=texture2D(grain,tc*.27).r;
  vec3 paint;
- float rain=0.;
  if(mode>2.5){
-  // 3 trim, 4 timber doors, 5 enamel doors, 6 glass, 7 woodwork.
-  // Door coatings must stay attached to their hinges as the leaf rotates.
-  bool leaf=mode>3.5&&mode<5.5;
-  vec2 st=leaf?localPoint.xy:tc;
-  vec3 detail=texture2D(joinery,st*vec2(.82,.61)).rgb;
-  bool wood=mode>6.5||(leaf&&mode<4.5);
-  paint=C*(1.+(wood?detail.r-.5:detail.g-.5)*(wood?.92:.53));
-  if(leaf){
-   vec2 panel=abs(st-vec2(.735,st.y>1.11?1.62:.6));
-   float edge=min(.591-panel.x,.395-panel.y);
-   float wear=(1.-smoothstep(.0,.034,abs(edge)))*smoothstep(.43,.69,detail.g);
-   paint=mix(paint,vec3(.57,.46,.31),.48*wear);
-   if(edge>0.)paint*=.70+.30*smoothstep(0.,.048,edge);
-   paint*=.72+.28*smoothstep(0.,.29,st.y);
-  }
-  if(mode>5.5&&mode<6.5)rain=detail.b;
+  vec3 detail=texture2D(joinery,tc*vec2(.82,.61)).rgb;
+  paint=C*(1.+(mode>6.5?detail.r-.5:detail.g-.5)*(mode>6.5?.92:.53));
  }else{
   float stains=texture2D(grain,tc*.093).g;
   paint=C*(.68+grit*.31+stains*.25);
@@ -256,6 +258,10 @@ void main(){
     // Opaque shades direct the lamp downwards. Only bounced light reaches
     // the ceiling, with contact shade from the baked service geometry.
     lum+=light(pos,n,at,hue,1.56)*shade;
+    #elif defined(FITTING)
+    vec3 l=at-pos;
+    lum+=light(pos,n,at,hue,badge?4.6:4.85)*shade;
+    glint+=hue*spec*shade*pow(max(0.,dot(n,normalize(normalize(l)-v))),mix(126.,14.,rough))*2.3/(1.+dot(l,l));
     #elif defined(RIG)
     vec3 l=at-pos;
     float falloff=1./(1.+dot(l,l));
@@ -290,6 +296,71 @@ void main(){
  // Roll off bright ceramic highlights without flattening the dark parts.
  vec3 excess=max(col-.68,0.);
  col=min(col,vec3(.68))+excess/(1.+excess*3.125);
+ #elif defined(FITTING)
+ float facing=max(0.,dot(n,-v));
+ float halo=pow(1.-facing,3.);
+ vec3 beamColor=beam*(torch*vec3(.97,.91,.77)+uv*vec3(.32,.08,.72));
+ vec3 reflected=reflect(v,n);
+ vec3 tint=mode>4.5&&mode<5.5?vec3(1.,.79,.49):vec3(.91,.97,.99);
+ float softbox=smoothstep(.49,.94,reflected.y)+.69*pow(max(0.,1.-abs(reflected.y+.33)),10.);
+ // Polished hardware reflects the dark horizon and the light above it.
+ if(brightMetal){
+  float horizon=smoothstep(-.23,-.05,reflected.y)-smoothstep(.05,.26,reflected.y);
+  col*=.59+.33*softbox-.33*horizon+.21*edge;
+  float lobe=pow(max(0.,dot(reflected,normalize(vec3(-.25,.78,.62)))),10.);
+  col+=(.35*softbox+.37*lobe)*tint*(.16*lum+.44*beamColor)*ao*(1.-rust*.63);
+ }
+ col=col*(badge?.81:.83)+ao*tint*(glint+beamColor*spec*(pow(facing,mix(105.,12.,rough))+.24*halo));
+ col+=tint*spec*(.24+softbox*1.25)*(.38+halo)*(.34*beamColor+.36*lum)*ao;
+ if(pane){
+  // Surface condensate never slides with the camera. Two parallax scales
+  // separate the treeline from the reflected light in the glass.
+  vec2 panePos=vec2(abs(N.x)>.5?pos.z:pos.x,pos.y);
+  vec2 sweep=vec2(abs(N.x)>.5?v.z:v.x,v.y);
+  vec2 coord=panePos*vec2(.79,-.79);
+  vec3 wet=texture2D(mist,coord).rgb;
+  vec2 delta=vec2(texture2D(mist,coord+vec2(.001,0.)).r,texture2D(mist,coord+vec2(0.,.001)).r)-wet.rr;
+  vec2 q=vec2(panePos.x*.092,.601)-vec2(-sweep.x,sweep.y)*.45;
+  q.y=clamp(q.y,.06,.94);
+  float trees=texture2D(mist,q+.009*delta).b;
+  float streak=0.;
+  if(mode<8.5||mode>12.5){
+   vec2 drop=vec2(coord.x*1.41,coord.y*.14-seconds*.066);
+   streak=pow(texture2D(mist,drop).r,2.);
+  }
+  float seal=min(min(fitted.x,1.-fitted.x),min(fitted.y,1.-fitted.y));
+  float fog=.38*wet.g+.41*(1.-smoothstep(0.,.15,seal))+.13*(1.-smoothstep(.0,.43,fitted.y));
+  vec3 sky=mix(vec3(.098,.145,.207),vec3(.013,.026,.043),trees);
+  if(!outside&&activeLight[max(idx,0)]>.5){
+   vec3 bulb=bulbs[max(idx,0)]-pos;
+   vec3 r=reflected+vec3(delta.x,delta.y,delta.x)*.074;
+   float reflection=pow(max(0.,dot(r,normalize(bulb))),360.);
+   sky+=vec3(.47,.415,.315)*reflection;
+  }
+  if(mode>12.5){
+   float glow=pos.x<0.?activeLight[0]:activeLight[1];
+   sky=mix(vec3(.028,.045,.068),pos.x<0.?vec3(.55,.38,.21):vec3(.35,.47,.49),glow);
+  }else if(mode>8.5){
+   float flute=sin(panePos.x*256.);
+   sky=vec3(.031,.054,.068)+(.16+.064*flute)*lum;
+   if(mode>11.5){
+    vec2 g=abs(fract(vec2(panePos.x+panePos.y,panePos.y-panePos.x)*21.)-.5);
+    float strand=1.-smoothstep(.012,.026+fwidth(panePos.x)*15.,min(g.x,g.y));
+    sky*=1.-.77*strand;
+   }
+   wet.r*=.26;
+  }
+  float shine=pow(max(0.,facing-.22*dot(delta,sweep)),60.);
+  col=sky*(.93-.54*fog)+vec3(.58,.68,.74)*(.14+lum*.21)*(fog+wet.r*.65+halo*.86)
+   +glint*1.74+beamColor*(.18*shine+.075*wet.g+.26*wet.r);
+  col+=streak*(.08+beamColor*.56);
+  col*=ao*(.52+.48*smoothstep(0.,.029,seal));
+ }else if(mode>9.5){
+  vec3 emitter=mode>10.5?vec3(.85,.29,.047):mix(vec3(.96,.119,.024),vec3(.13,1.,.36),power);
+  col=col*.17+emitter*(.53+.47*facing)+vec3(.31)*pow(facing,82.);
+ }
+ vec3 excess=max(col-.63,0.);
+ col=min(col,vec3(.63))+excess/(1.+excess*2.7);
  #elif defined(RIG)
  float facing=max(0.,dot(n,-v));
  col+=glint+spec*beam*pow(facing,22.)*(torch*vec3(1.,.92,.8)+uv*vec3(.32,.08,.72));
@@ -306,10 +377,6 @@ void main(){
  }
  #else
  if(mode>1.5&&mode<2.5)col=C;
- if(mode>5.5&&mode<6.5){
-  float fog=.42*(1.-smoothstep(.83,1.39,pos.y))+.21*smoothstep(2.12,2.52,pos.y);
-  col=C*.63+vec3(.28,.36,.41)*(.18+rain+.54*fog)*(.12+lum*.46);
- }
  #endif
  col=mix(col,vec3(.067,.115,.155),smoothstep(8.,32.,d)*.94);
  if(night>.5){
@@ -522,6 +589,16 @@ function lineStation(parent,lights,box){
     continue;
    }
    if(!low){
+    // End the wall trim at a post, not at the middle of its architrave.
+    let left=a,right=d;
+    for(const o of [...doors,...arches]){
+     if(hor!==!!o.nz||Math.abs((hor?o.z:o.x)-at)>.001)continue;
+     const center=hor?o.x:o.z,over=doors.includes(o)?.111:.047;
+     if(Math.abs(a-center-o.w*.5)<.001)left+=over;
+     if(Math.abs(d-center+o.w*.5)<.001)right-=over;
+    }
+    const mid=(left+right)*.5,len=right-left;
+    if(len<=0)continue;
     // Stepped base, rolled lip and dado, fitted between openings.
     trim(mid,.053,.099,len,.106,.034,wood);
     trim(mid,.102,.107,len,.018,.026,wood+0x100e0b);
@@ -532,7 +609,7 @@ function lineStation(parent,lights,box){
      trim(mid,rail-.056,.094,len,.012,.024,wood+0x090806);
     }
     if(i===0){
-     for(let s=start+.74;s<end;s+=.74)if(s>a+.05&&s<d-.05){
+     for(let s=start+.74;s<end;s+=.74)if(s>left+.05&&s<right-.05){
       trim(s,1.936,.097,.046,1.751,.028,0x543b2b);
       trim(s,1.926,.111,.008,1.698,.006,0x977446);
      }
@@ -559,15 +636,11 @@ function lineStation(parent,lights,box){
  skin.renderOrder=-1;
  skin.matrixAutoUpdate=false;
 }
-function landscape(parent,mat){
+function landscape(parent,mat,signs){
  const batches=Array.from({length:shared+1},()=>new Builder());
  const b=new Builder(batches),box=(...a)=>b.add(cube,...a),cone=new T.ConeGeometry(1,1,8),pipe=new T.CylinderGeometry(1,1,1,10);
  const cyl=(x,y,z,r,h,c,mode=0,rot=0)=>b.add(pipe,x,y,z,r,h,r,c,mode,rot);
- function sign(parent,x,y,z,w,h,word,yaw=0,bg,ink){
-  const front=plaque(parent,x,y,z,w,h,word,yaw,bg,ink);
-  box(x-.047*Math.sin(yaw),y,z-.047*Math.cos(yaw),w+.025,h+.025,.087,0x4b5148,0,0,yaw);
-  return front;
- }
+ const sign=(key,x,y,z,w,h,yaw=0)=>signs.push({key,x,y,z,w,h,yaw});
  let n=80271;const rnd=()=>((n=n*16807%2147483647)/2147483647);
  // Leave the central ground open under the station to avoid overdraw.
  for(const side of [-1,1])box(side*33.9,-.13,0,52.2,.2,120,0x38423e);
@@ -586,58 +659,14 @@ function landscape(parent,mat){
  }
  for(const [x,z,w,d] of wall)box(x,1.5,z,w,3,d,0x857a63,3);
  lineStation(parent,mat.uniforms,box);
- for(const [i,{x,z,nx,nz}] of doors.entries()){
+ for(const {x,z,nx} of doors){
   box(x,2.68,z,nx?.16:1.53,.81,nx?1.53:.16,0xa89b83);
-  const casing=i>=4?0x394444:0x593e2c;
-  for(const q of [-1,1]){
-   box(x+(nz?q*.75:0),1.16,z+(nx?q*.75:0),nx?.25:.09,2.32,nx?.09:.25,casing,7);
-   box(x+(nz?q*.787:0),1.116,z+(nx?q*.787:0),nx?.268:.025,2.232,nx?.025:.268,casing+0x100d09,3);
-   box(x+(nz?q*.713:0),1.116,z+(nx?q*.713:0),nx?.257:.017,2.232,nx?.017:.257,casing-0x100d09,3);
-  }
-  box(x,2.29,z,nx?.269:1.64,.12,nx?1.64:.269,casing,3);
-  box(x,2.216,z,nx?.183:1.48,.031,nx?1.48:.183,casing-0x100d09,3);
-  box(x,2.351,z,nx?.29:1.675,.023,nx?1.675:.29,casing+0x110e09,3);
-  sign(parent,x-nx*.106,2.57,z-nz*.106,1.3,.235,rooms[i][2].toUpperCase(),Math.atan2(-nx,-nz));
-  const leaf=new T.Group();leaf.position.set(x,0,z-.735);parent.add(leaf);
-  const panel=new Builder(),part=(...a)=>panel.add(cube,...a,i>=4?5:4);
-  part(.735,1.1,0,1.47,2.2,.07,i>=4?0x35565a:0x594334);
-  for(const sign of [-1,1]){
-   for(let y of [.6,1.62])part(.735,y,.046*sign,1.21,.83,.026,i>=4?0x33474a:0x392b24);
-   for(const y of [.6,1.62]){
-    for(const t of [-1,1]){
-     part(.735,y+.416*t,.06*sign,1.246,.039,.022,0x765844);
-     part(.735+.607*t,y,.06*sign,.035,.83,.022,0x684d3c);
-    }
-   }
-   part(1.26,1,.095*sign,.214,.047,.061,0xcba770);
-   part(1.34,1,.059*sign,.069,.203,.065,0x746347);
-  }
-  panel.done(leaf,mat).renderOrder=-1;
-  leaf.name='door'+i;
  }
  for(const side of [-1,1]){
-  box(side*.949,1.16,5,.12,2.32,.439,0x594736,7);
   box(3.54*side,1.548,5.128,5.03,3.096,.137,0x344a43,3);
   for(let j of [1.14,5.95])box(j*side,1.6,5.2,.16,3.2,.21,0x775942,7);
-  windowBox(3.65*side,5.235,0,1,side<0?0x29251f:0x172233);
- }
- for(const {x,z,nx,nz} of windows)windowBox(x-.15*nx,z-.15*nz,nx,nz,0x101d30);
- function windowBox(x,z,nx,nz,color){
-  const part=(dx,y,w,h,d,c,m=0,front=0)=>box(x+nx*front+nz*dx,y,z+nz*front+nx*dx,nx?d:w,h,nx?w:d,c,m);
-  part(0,1.67,2.2,1.79,.08,0x453529,7);
-  part(0,1.67,1.99,1.6,.09,color,6,.025);
-  for(let i of [-.97,-.33,.33,.97]){
-   part(i,1.67,.069,1.64,.045,0x262724,3,.064);
-   part(i,1.67,.046,1.64,.047,0x4c4336,7,.087);
-  }
-  part(0,1.89,2.1,.063,.13,0x383633,3,.056);
-  part(0,2.515,2.24,.104,.146,0x574533,3,.023);
-  part(0,.798,2.37,.09,.33,0x604631,3,.068);
-  part(0,.738,2.22,.037,.234,0x412f22,3,.055);
  }
  box(0,2.75,5.035,1.92,.92,.24,0x364f4a,3);
- box(0,2.27,5,1.97,.13,.34,0x4a352a);
- sign(parent,0,2.65,5.24,1.74,.342,'ПОСТ   04',0,'#27322d','#f7d095');
  for(let i=0;i<14;i++)box(0,3.19+i*.147,5.03,12.1-i*.86,.144,.16,0x594737,1);
  for(const q of [-1,1]){
   box(q*3.25,4.09,0,6.95,.19,11.84,0x222a2b,0,0,0,-q*.308);
@@ -669,7 +698,7 @@ function landscape(parent,mat){
     box(x-.52,1.243,z-.268,.61,.14,.033,0xe59938,2);
     for(let i=0;i<5;i++)cyl(x-.81+i*.15,1.046,z-.283,.052,.085,0x282929,0,PI/2);
     cyl(x-.77,1.78,z,.012,.82,metal);
-    sign(parent,x,1.947,4.9,1.66,.36,'УКВ   /   77.5',PI,'#272c27','#b9b590');
+    sign('band',x,1.947,4.896,1.66,.36,PI);
    }else{
     box(x,1.03,z,.31,.35,.31,0x484537);
     for(let j=0;j<6;j++)cyl(x+rnd()*.24-.12,1.31,z+rnd()*.24-.12,.015,.44,0x977448);
@@ -685,10 +714,6 @@ function landscape(parent,mat){
      box(x+.224,.275+i*.413,zz,.012,.044,.104,0xc2b491);
     }
    }
-  }else if(kind==='locker'){
-   box(x,1.13,z-d/2,w,2.26,.045,0x253939);
-   box(x,2.26,z,w,.06,d,0x303f40);
-   for(const a of [-1,1])box(x+a*w*.49,1.13,z,.042,2.26,d,0x344c48);
   }else if(kind==='crate'){
    box(x,.5,z,w,1,d,wood,1);
    for(let a of [-1,1]){
@@ -701,30 +726,7 @@ function landscape(parent,mat){
    for(let a of [-1,1])box(x,.43,z+a*d*.5,w,.85,.074,metal);
   }
  }
- detailStation({parent,box,cyl,mesh,block,rect,basic,canvasMat,plaque:sign,rnd});
- for(const {x:a,z:c,nz} of switches){
-  box(a,1.39,c,nz?.15:.068,.2,nz?.07:.15,0xc2b48c);
-  box(a,1.39,c,.089,.102,.09,0x32342d);
-  box(a,1.46,c,.09,.019,.084,0xcb863c,2);
- }
- box(-1.1,1.51,4.15,.29,.82,.53,0x273334);
- box(-.935,1.52,4.15,.05,.644,.436,0x737567);
- box(-.877,1.56,4.15,.11,.24,.173,0x682e21);
- sign(parent,-.882,2.027,4.15,.65,.159,'СЕТЬ',PI/2,'#8b4927','#edc391');
- // Remnants of the previous watch.
- for(const [x,z,dir] of [[-3.7,-.14,PI],[2.84,-2.16,PI],[.02,-8.6,0]]){
-  const mat=canvasMat(512,420,(c,w,h)=>{
-   c.fillStyle='#776344';c.fillRect(0,0,w,h);c.fillStyle='#57452d';c.fillRect(11,11,w-22,h-22);
-   for(let i=0;i<7;i++){
-    c.save();c.translate(36+i%4*109,40+Math.floor(i/4)*179);c.rotate(rnd()*.22-.09);
-    c.fillStyle=i===4?'#a2966e':'#8c8775';c.fillRect(0,0,98,135);
-    c.fillStyle='#473b32';for(let j=0;j<14;j++)c.fillRect(8,12+j*8,rnd()*37+38,2);
-    c.fillStyle='#772921';c.fillRect(38,2,7,6);c.restore();
-   }
-  });
-  box(x,1.74,z-.044*Math.cos(dir),1.389,1.051,.078,0x4f3724,1);
-  rect(parent,x,1.74,z,1.34,1,mat,dir);
- }
+ detailStation({box,cyl,sign,rnd});
  // Hide occluded pixels before running the lighting shader, even for
  // overlapping trim and furniture that share one vertex buffer.
  const depth=new T.ShaderMaterial({vertexShader:vert,colorWrite:false});
@@ -792,7 +794,7 @@ function printMat(){
  });
 }
 function floorItem(o){
- return makeGear(o,{mesh,block,rect,basic,canvasMat,plaque});
+ return makeGear(o,{mesh,block,rect,basic,canvasMat});
 }
 // The printed mat and contact shadows are a single draw. All tools now use
 // their own glTF meshes, shared with the floor and first-person views.
@@ -941,7 +943,8 @@ export class World{
   joinery.anisotropy=4;u.joinery={value:joinery};
   const station=new T.ShaderMaterial({uniforms:u,vertexShader:vert,fragmentShader:frag});
   this.paving=paving(sc,u);
-  this.batches=landscape(sc,station);
+  const signs=[];
+  this.batches=landscape(sc,station,signs);
   this.bench=new Workbench(sc,station);
   this.meters=new MeterKit();this.ir=new MeterKit('ir-550');this.cross=new MeterKit('vesper');
   this.receiver=new MeterKit('tr-204');
@@ -954,33 +957,24 @@ export class World{
   this.uvLamp=new MeterKit('uv-365');
   this.equipment=[this.meters,this.uvLamp,this.ir,this.video,this.receiver,this.book,this.projector,this.cross,this.incense,this.salt,this.tonic];
   this.footprint=new Footprint(sc);
-  function fitting(x,y,z,w,h,d,color){
-   const b=new Builder();b.add(cube,0,0,0,w,h,d,color);
-   const m=b.done(sc,station);m.position.set(x,y,z);return m;
-  }
-  this.papers=sc.children.filter(m=>m.material?.map);
-  for(const m of this.papers)m.material=printedSurface(m.material.map,u,room(m.position));
-  this.handle=fitting(-.776,1.56,4.15,.168,.069,.209,0xb04725);
-  this.pilot=block(sc,-.901,1.769,4.15,.035,.045,.045,0xff4619);
-  this.keys=switches.map(({x,z,nx,nz})=>fitting(x+.05*nx,1.39,z+.05*nz,nz?.078:.034,.086,nz?.033:.076,0xcebb95));
   this.rigs=ceilings(sc,u);
-  this.gate=fitting(0,1.09,5,1.784,2.28,.114,0x322b23);this.gate.visible=false;
-  this.doors=doors.map((_,i)=>sc.getObjectByName('door'+i));
-  this.doorUV=this.doors.map(door=>[-1,1].map(side=>rect(door,1.117,1.38,side*.064,.265,.33,printMat(),side<0?PI:0)));
-  this.glassUV=windows.map(({x,z,nx,nz})=>rect(sc,x,1.56,z,.27,.325,printMat(),Math.atan2(nx,nz)));
+  const texture=(file,repeat)=>{
+   const map=new T.TextureLoader().load('./assets/'+file+'.webp');
+   map.flipY=false;
+   if(repeat)map.wrapS=map.wrapT=T.RepeatWrapping;
+   map.anisotropy=4;
+   return {value:map};
+  };
+  const uniforms={...u,foundry:texture('foundry',true),mist:texture('mist',true),letters:texture('plates'),recess:texture('recess'),power:{value:0}};
+  const finish=new T.ShaderMaterial({defines:{FITTING:1},uniforms,vertexShader:vert,fragmentShader:frag});
+  this.fittings=new Fittings(sc,finish,signs);
+  this.gate=this.fittings.gate;
+  this.doors=this.fittings.doors;
+  this.cabinets=this.fittings.cabinets;
+  this.doorUV=this.doors.map((door,i)=>[-1,1].map(side=>rect(door,1.092,1.38,side*([0,2,3,7].includes(i)?.0435:.0355),.25,.33,printMat(),side<0?PI:0)));
+  this.glassUV=windows.map(({x,z,nx,nz})=>rect(sc,x-.164*nx,1.56,z-.164*nz,.27,.325,printMat(),Math.atan2(nx,nz)));
   [...this.doorUV.flat(),...this.glassUV].forEach(m=>{m.visible=false;m.name='uvPrint'});
   this.cupModels=[];
-  this.cabinets=lockers.map(l=>[-1,1].map(side=>{
-   const hinge=new T.Group();hinge.position.set(l.x+side*l.w/2,0,l.z+l.d/2);sc.add(hinge);
-   const cx=-side*l.w/4,w=l.w*.498;
-   const panel=new Builder(),part=(...a)=>panel.add(cube,...a);
-   part(cx,.71,0,w,1.42,.045,0x435453);
-   part(cx,2.04,0,w,.44,.045,0x435453);
-   for(let n=0;n<6;n++)part(cx,1.44+n*.071,0,w,.039,.061,0x3c4748);
-   part(cx*1.66,1.07,.05,.046,.183,.072,0xb89762);
-   panel.done(hinge,station).renderOrder=-1;
-   return hinge;
-  }));
   this.orb=mesh(sc,new T.SphereGeometry(.035,10,8),basic(0xe7fff3));this.orb.visible=false;
   this.figures=[0,1,2].map(i=>{const m=figure(true,i);m.visible=false;sc.add(m);return m});
   this.dots=figure(true,1);
@@ -1023,8 +1017,7 @@ export class World{
    base.visible=pre.visible=!!(mask&(1<<i));
   }
   this.rain.visible=this.bench.root.visible=!!(mask&(1<<yard));
-  for(const m of this.papers)m.visible=!!(mask&(1<<sector(m.position)));
-  for(const m of this.keys)m.visible=!!(mask&(1<<sector(m.position)));
+  this.fittings.detail(camera,mask);
   const {x,z}=camera.position;
   for(let i=0;i<this.rigs.length;i++){
    const {object,near,far}=this.rigs[i];
@@ -1033,10 +1026,6 @@ export class World{
    const dx=rect?Math.max(0,rect[0]-x,x-rect[2]):Math.abs(x);
    const dz=rect?Math.max(0,rect[1]-z,z-rect[3]):Math.abs(z-5.84);
    object.geometry=dx*dx+dz*dz<4?near:far;
-  }
-  for(let i=0;i<this.cabinets.length;i++){
-   const pair=this.cabinets[i];
-   pair[0].visible=pair[1].visible=!!(mask&(1<<sector(lockers[i])));
   }
   for(const cup of this.cupModels)cup.visible=!!(mask&(1<<sector(cup.position)));
   if(camera===this.cam)for(const m of this.objects.values())if(m.visible&&!(mask&(1<<sector(m.position))))m.visible=false;
@@ -1047,6 +1036,7 @@ export class World{
   if(this.cam.fov!==fov){this.cam.fov=fov;this.cam.updateProjectionMatrix()}
   this.cam.lookAt(innerWidth>800?-4.28:0,2.63,5.48);
   this.rain.position.y=-(t*5.7)%3.4;
+  this.u.seconds.value=t;
   this.u.night.value=this.u.torch.value=this.u.uv.value=0;
   this.u.activeLight.value.fill(0);
   this.u.teamRoom.value.set(-2,-2,-2);
@@ -1072,13 +1062,10 @@ export class World{
   const flicker=interference(s,p);
   u.torch.value=p.dead?.48:p.lamp&&!flicker?1:0;u.uv.value=p.tool===1&&powered(s,p)&&!flicker?1:0;u.night.value=night?1:0;
   this.rain.position.y=-(t*5.7)%3.4;
-  this.gate.visible=!!s.hunt;
-  this.handle.rotation.z=s.power?.62:-.62;
-  this.handle.position.y=s.power?1.62:1.50;
-  this.pilot.material.color.setHex(s.power?0x96ed88:0xdc3c15);
+  u.seconds.value=t;
+  this.fittings.animate(s,t);
   for(let i=0;i<rooms.length;i++){
    const on=s.power&&s.lights[i]&&!flicker;
-   this.keys[i].rotation[switches[i].nz?'x':'z']=(s.lights[i]?1:-1)*.39;
    u.activeLight.value[i]=+on;
   }
   this.doors.forEach((m,i)=>{
